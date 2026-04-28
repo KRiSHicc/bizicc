@@ -1,0 +1,2 @@
+# bizicc
+local SAST locator
