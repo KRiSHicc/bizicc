@@ -1,24 +1,41 @@
 import json
 import subprocess
+from pathlib import Path
 
-# path = "test_code_secure.py"
-path = "backend/test_code_vulnerable.py"
+def run_sast_analysis(file_path):
+    # Переделываем пути под ОС
+    target = Path(file_path).resolve()
 
-# Запускаем bandit, результат в json
-result = subprocess.run(["bandit", "-f", "json", "-q", "-r", path], capture_output=True, text=True)
+    if not target.exists():
+        return {"error": f"Файл {target} не найден"}
 
-# Вытаскиваем рузультат 
-try:
-    data = json.loads(result.stdout)
-except json.JSONDecodeError:
-    print("Ошибка, Bandit не вернул json. Проверьте, установлен ли он.")    
-    data = {}
+    # Запускаем Bandit
+    result = subprocess.run(
+        ["bandit", "-f", "json", "-q", str(target)],
+        capture_output=True,
+        text=True
+    )
     
-print(f"DEBUG: Найдено уязвимостей: {len(data.get('results', []))}")
+    return json.loads(result.stdout)
+
+# path_to_test = "test_code_secure.py"
+path_to_test = "backend/test_code_vulnerable.py"
+
+report = run_sast_analysis(path_to_test)
+
+
+print(f"DEBUG: Найдено уязвимостей: {len(report.get('results', []))}")
+with open(path_to_test, "r") as f:
+            lines = f.readlines()
+            
 # Теперь данные, как словарь
-if "results" in data:
-    for issue in data["results"]:
+if "results" in report:
+    for issue in report["results"]:
         line = issue["line_number"]
         test_id = issue["test_id"]
         msg = issue["issue_text"]
         print(f"[{test_id}] Строка {line}: {msg}")
+        # Bandit считает с 1, массив идет с 0
+        target_line = lines[issue["line_number"] - 1]
+        print(target_line, "\n")
+        
