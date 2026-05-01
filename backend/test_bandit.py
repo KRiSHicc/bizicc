@@ -35,7 +35,13 @@ if "results" in report:
         test_id = issue["test_id"]
         msg = issue["issue_text"]
         print(f"[{test_id}] Строка {line}: {msg}")
+        # Берем окрестность строк, чтобы ии понимал контекст
         # Bandit считает с 1, массив идет с 0
-        target_line = lines[issue["line_number"] - 1]
-        print(target_line, "\n")
+        start = max(0, line - 4)
+        end = line + 3
+        target_lines = lines[start:end]
+        separator = "-" * 40
+        print(separator)
+        print("".join(target_lines).strip(), "\n")
+        print(separator)
         
