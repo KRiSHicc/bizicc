@@ -18,6 +18,18 @@ def run_sast_analysis(file_path):
     
     return json.loads(result.stdout)
 
+def get_promt(lines, bandit_issue):
+    # Превращаем список в строку
+    code_snipet = "".join(lines)
+
+    # С пояснением как использовать
+    # promt_start = "Role: You are a Senior Security Engineer. Task: Analyze the provided code snippet flagged by Bandit. Format: Fix: Provide a corrected code snippet. Reason: A one-sentence explanation of the vulnerability. Exploit: A brief description of how an attacker could leverage this. Constraint: Keep the response extremely concise. Code Snippet:"
+    promt_start = "Role: You are a Senior Security Engineer. Task: Analyze the provided code snippet flagged by Bandit. Format: Fix: Provide a corrected code snippet. Reason: A one-sentence explanation of the vulnerability. Code Snippet:"
+    promt_midl = "Bandit Issue:"
+
+    # Собираем результат
+    return f"{promt_start}\n{code_snipet}\n{promt_midl} {bandit_issue}" 
+
 # path_to_test = "test_code_secure.py"
 path_to_test = "backend/test_code_vulnerable.py"
 
@@ -44,4 +56,9 @@ if "results" in report:
         print(separator)
         print("".join(target_lines).strip(), "\n")
         print(separator)
+
+        # Созданием промта для ИИ
+        promt = get_promt(target_lines, msg)
+        print("Промт для модели:")
+        print(promt)
         
