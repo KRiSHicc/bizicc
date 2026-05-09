@@ -21,17 +21,18 @@ def run_sast_analysis(file_path):
     
     return json.loads(result.stdout)
 
-def get_promt(lines, bandit_issue):
-    # Превращаем список в строку
-    code_snipet = "".join(lines)
+def get_promt(target_line_text, bandit_issue):
+    return f"""Fix this specific Python line.
+            Line to fix: {target_line_text.strip()}
+            Bandit Issue: {bandit_issue}
 
-    # С пояснением как использовать
-    # promt_start = "Role: You are a Senior Security Engineer. Task: Analyze the provided code snippet flagged by Bandit. Format: Fix: Provide a corrected code snippet. Reason: A one-sentence explanation of the vulnerability. Exploit: A brief description of how an attacker could leverage this. Constraint: Keep the response extremely concise. Code Snippet:"
-    promt_start = "Role: You are a Senior Security Engineer. Task: Analyze the provided code snippet flagged by Bandit. Format: Fix: Provide a corrected code snippet. Reason: A one-sentence explanation of the vulnerability. Code Snippet:"
-    promt_midl = "Bandit Issue:"
+            Constraints:
+            - Fix ONLY this line.
+            - Do not mention or use variables from other lines.
+            - If it's a shell issue, use subprocess.
 
-    # Собираем результат
-    return f"{promt_start}\n{code_snipet}\n{promt_midl} {bandit_issue}" 
+            Fix:
+            Reason:"""
 
 def start_analyze(path_to_test):
     # path_to_test = "test_code_secure.py"
@@ -54,18 +55,14 @@ def start_analyze(path_to_test):
             line = issue["line_number"]
             msg = issue["issue_text"]
 
-            # Берем окрестность строк, чтобы ии понимал контекст
-            # Bandit считает с 1, массив идет с 0
-            start = max(0, line - 4)
-            end = line + 3
-            target_lines = lines[start:end]
+            # Вместо формирования target_lines (списка строк)
+            target_line_text = lines[line - 1] # Берем ровно одну строку по номеру из Bandit
+            prompt = get_promt(target_line_text, issue["issue_text"])
 
-            # Созданием промта для ИИ
-            promt = get_promt(target_lines, msg)
 
             # Отправляем в ии
             print(f"--- Анализируем уязвимость на строке {line} через AI... ---")
-            answer = ask_ai(promt)
+            answer = ask_ai(prompt)
 
             # Сохраняем результат
             ai_responses.append({
