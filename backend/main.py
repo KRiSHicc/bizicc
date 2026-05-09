@@ -1,3 +1,5 @@
+# Принимает запросы
+
 from fastapi import FastAPI
 from pydantic import BaseModel
 import bandit_logic  
@@ -11,11 +13,11 @@ class AnalysisRequest(BaseModel):
 async def analyze(request: AnalysisRequest):
 
     # Используем данные из brequest
-    report, promts = bandit_logic.start_analyze(request.file_path)
+    report, ai_results = bandit_logic.start_analyze(request.file_path)
 
     # Возвращаем словарь — FastAPI сам превратит его в JSON
     return {
         "status": "success",
         "raw_report": report, # Весь отчет Bandit
-        "prompts": promts     # Сгенерированные промпты
+        "prompts": ai_results     # Ответы ИИ
     }

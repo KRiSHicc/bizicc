@@ -1,6 +1,9 @@
+# Готовит данные
+
 import json
 import subprocess
 from pathlib import Path
+from ai_manager import ask_ai
 
 def run_sast_analysis(file_path):
     # Переделываем пути под ОС
@@ -36,33 +39,40 @@ def start_analyze(path_to_test):
 
     report = run_sast_analysis(path_to_test)
 
+    # Если Bandit вернул ошибку, сразу выходим
+    if "error" in report:
+        return report, []
+
     print(f"DEBUG: Найдено уязвимостей: {len(report.get('results', []))}")
     with open(path_to_test, "r") as f:
                 lines = f.readlines()
                 
-    promts = []
+    ai_responses = []
     # Теперь данные, как словарь
     if "results" in report:
         for issue in report["results"]:
             line = issue["line_number"]
-            test_id = issue["test_id"]
             msg = issue["issue_text"]
-            print(f"[{test_id}] Строка {line}: {msg}")
+
             # Берем окрестность строк, чтобы ии понимал контекст
             # Bandit считает с 1, массив идет с 0
             start = max(0, line - 4)
             end = line + 3
             target_lines = lines[start:end]
-            separator = "-" * 40
-            print(separator)
-            print("".join(target_lines).strip(), "\n")
-            print(separator)
 
             # Созданием промта для ИИ
             promt = get_promt(target_lines, msg)
-            promts.append(promt)
-            print("Промт для модели:")
-            print(promt)
+
+            # Отправляем в ии
+            print(f"--- Анализируем уязвимость на строке {line} через AI... ---")
+            answer = ask_ai(promt)
+
+            # Сохраняем результат
+            ai_responses.append({
+                "line": line,
+                "issue": msg,
+                "explanation": answer
+            })
     
-    return report, promts
+    return report, ai_responses
             
