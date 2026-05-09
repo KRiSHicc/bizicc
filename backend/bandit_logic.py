@@ -22,17 +22,21 @@ def run_sast_analysis(file_path):
     return json.loads(result.stdout)
 
 def get_promt(target_line_text, bandit_issue):
-    return f"""Fix this specific Python line.
-            Line to fix: {target_line_text.strip()}
-            Bandit Issue: {bandit_issue}
+    return f"""Your task: Rewrite the following Python line to remove the Bandit security vulnerability.
 
-            Constraints:
-            - Fix ONLY this line.
-            - Do not mention or use variables from other lines.
-            - If it's a shell issue, use subprocess.
+Vulnerable Line: {target_line_text.strip()}
+Bandit Issue: {bandit_issue}
 
-            Fix:
-            Reason:"""
+RULES:
+- For SQL (B608): Use '?' or '%s' placeholders. Example: execute("... WHERE id = ?", (val,))
+- For Command Injection (B602/B605): ALWAYS use 'subprocess.run(["cmd", "arg"])'. NEVER use os.system.
+- For Hardcoded Passwords (B105): Use 'os.getenv("SECRET_NAME")'.
+- For Weak Hash (B303): Use 'hashlib.sha256'.
+- For Pickle (B301): Use 'json.loads' or add '# nosec' if change is impossible.
+- ONLY output the fixed code and a short reason.
+
+Fix:
+Reason:"""
 
 def start_analyze(path_to_test):
     # path_to_test = "test_code_secure.py"
