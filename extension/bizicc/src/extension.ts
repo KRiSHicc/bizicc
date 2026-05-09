@@ -73,6 +73,18 @@ export function activate(context: vscode.ExtensionContext) {
             // Применяем все подчеркивания к текущему файлу
             diagnosticCollection.set(editor.document.uri, diagnostics);
 
+            // Лампочки
+            context.subscriptions.push(
+              vscode.languages.registerCodeActionsProvider(
+                "python",
+                new BiziccCodeActionProvider(),
+                {
+                  providedCodeActionKinds:
+                    BiziccCodeActionProvider.providedCodeActionKinds,
+                },
+              ),
+            );
+
             outputChannel.show();
             vscode.window.showWarningMessage(
               `BIZICC: Найдено ${issues.length} проблем. Детали в выводе.`,
@@ -91,3 +103,47 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+// Провайдер "быстрых фиксов" (лампочки)
+class BiziccCodeActionProvider implements vscode.CodeActionProvider {
+  public static readonly providedCodeActionKinds = [
+    vscode.CodeActionKind.QuickFix,
+  ];
+
+  provideCodeActions(
+    document: vscode.TextDocument,
+    range: vscode.Range | vscode.Selection,
+    context: vscode.CodeActionContext,
+  ): vscode.CodeAction[] {
+    // Для каждой найденной диагностики (желтой линии) создаем действие
+    return context.diagnostics
+      .filter((diagnostic) => diagnostic.source === "BIZICC")
+      .map((diagnostic) => this.createFix(document, diagnostic));
+  }
+
+  private createFix(
+    document: vscode.TextDocument,
+    diagnostic: vscode.Diagnostic,
+  ): vscode.CodeAction {
+    const fix = new vscode.CodeAction(
+      "Исправить с помощью BIZICC",
+      vscode.CodeActionKind.QuickFix,
+    );
+
+    // Вытаскиваем код из объяснения (ищем блок после "Fix:")
+    const explanation = diagnostic.message;
+    const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
+    const newCode = fixMatch ? fixMatch[1].trim() : null;
+
+    if (newCode) {
+      const edit = new vscode.WorkspaceEdit();
+      // Заменяем всю строку на новый код от ИИ
+      edit.replace(document.uri, diagnostic.range, newCode);
+      fix.edit = edit;
+    }
+
+    fix.diagnostics = [diagnostic];
+    fix.isPreferred = true; // Сделать основным вариантом
+    return fix;
+  }
+}
