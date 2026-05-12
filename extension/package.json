@@ -1,5 +1,32 @@
 {
+  "name": "bizicc",
+  "displayName": "BIZICC Security Scanner",
+  "description": "AI Security Scanner for Python",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.80.0" 
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "bizicc.analyzeFile",
+        "title": "BIZICC: Analyze Python Security"
+      }
+    ]
+  },
   "dependencies": {
-    "axios": "^1.16.0"
+    "axios": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/node": "20.x",
+    "typescript": "^5.0.0"
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
   }
 }

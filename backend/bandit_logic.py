@@ -39,41 +39,36 @@ Fix:
 Reason:"""
 
 def start_analyze(path_to_test):
-    # path_to_test = "test_code_secure.py"
-    # path_to_test = "backend/test_code_vulnerable.py"
-
     report = run_sast_analysis(path_to_test)
 
-    # Если Bandit вернул ошибку, сразу выходим
     if "error" in report:
         return report, []
 
-    print(f"DEBUG: Найдено уязвимостей: {len(report.get('results', []))}")
     with open(path_to_test, "r") as f:
-                lines = f.readlines()
+        lines = f.readlines()
                 
     ai_responses = []
-    # Теперь данные, как словарь
+    
     if "results" in report:
         for issue in report["results"]:
             line = issue["line_number"]
             msg = issue["issue_text"]
+            
+            # Берем текст конкретной строки
+            target_line_text = lines[line - 1] 
+            
+            # Формируем промпт для ИИ
+            prompt = get_promt(target_line_text, msg)
 
-            # Вместо формирования target_lines (списка строк)
-            target_line_text = lines[line - 1] # Берем ровно одну строку по номеру из Bandit
-            prompt = get_promt(target_line_text, issue["issue_text"])
-
-
-            # Отправляем в ии
-            print(f"--- Анализируем уязвимость на строке {line} через AI... ---")
+            # Получаем ответ от локальной модели через ai_manager
             answer = ask_ai(prompt)
-
-            # Сохраняем результат
+            
+            # Возвращаем старый добрый формат объекта
             ai_responses.append({
                 "line": line,
                 "issue": msg,
                 "explanation": answer
             })
-    
+            
     return report, ai_responses
             
