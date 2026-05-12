@@ -22,19 +22,13 @@ def run_sast_analysis(file_path):
     return json.loads(result.stdout)
 
 def get_promt(target_line_text, bandit_issue):
-    return f"""Task: Fix the Python security vulnerability in the provided code line.
-Vulnerable code: {target_line_text.strip()}
-Issue: {bandit_issue}
+    return f"""Analyze this Python code for security issues.
+Line: {target_line_text.strip()}
+Bandit Report: {bandit_issue}
 
-Instructions:
-- Provide a secure version of the code.
-- If multiple lines are needed, use \\n for newlines.
-- Keep the logic identical, only remove the security flaw.
-- Your output must follow the format: 'Fix: <code_here>' then 'Reason: <explanation_here>'.
-
-Example:
-Fix: cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
-Reason: Use parameterized queries to prevent SQL injection.
+Format your response exactly like this:
+Fix: <suggested change or placeholder>
+Reason: <short explanation why this is dangerous>
 
 Output:
 Fix:"""
@@ -73,3 +67,15 @@ def start_analyze(path_to_test):
             
     return report, ai_responses
             
+def get_completion(self, prompt):
+        # Меняем системный промпт, чтобы он не требовал код
+        formatted_prompt = f"<|im_start|>system\nYou are a security expert. Explain the vulnerability briefly. Do not write code in the 'Fix' section, just say 'Manual fix required'.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+        
+        response = self.llm(
+            formatted_prompt,
+            max_tokens=256,
+            temperature=0.7, # Чуть больше креативности для текста объяснения
+            stop=["<|im_end|>"],
+            echo=False
+        )
+        return response["choices"][0]["text"].strip()

@@ -1,24 +1,30 @@
 from ai_logic import LocalAI
 
-# Оставляем инициализацию здесь
+# Флаг режима (пока хардкод, потом вынесем в настройки)
+USE_FULL_FIX = False 
+
 ai_engine = LocalAI()
 
 def ask_ai(prompt):
     try:
-        raw_content = ai_engine.get_completion(prompt)
+        content = ai_engine.get_completion(prompt)
         
-        # 1. Убираем Markdown блоки
-        content = raw_content.replace("```python", "").replace("```", "").strip()
+        # Разделяем ответ на Fix и Reason
+        # Нам нужно убедиться, что Fix пустой или содержит заглушку,
+        # которая не будет применяться как код.
         
-        # 2. Если модель выдала "Fix:" несколько раз (бывает у мелких моделей),
-        # берем только первую часть до Reason
-        if content.count("Fix:") > 1:
-            content = "Fix:" + content.split("Fix:")[1]
-            
-        # 3. Гарантируем, что Fix и Reason разделены
-        if "Reason:" not in content:
-            content += "\nReason: Security improvement based on Bandit report."
-            
+        if not USE_FULL_FIX:
+            # Ищем где начинается причина
+            if "Reason:" in content:
+                reason_part = content.split("Reason:")[-1].strip()
+                # Возвращаем формат, где Fix пустой. 
+                # Важно: если после 'Fix:' ничего нет, регулярка в TS может не сработать,
+                # поэтому пишем комментарий, который не испортит код при случайном нажатии.
+                return f"Fix: # Manual fix required\nReason: {reason_part}"
+            else:
+                # Если модель выдала кашу без Reason
+                return f"Fix: # Manual fix required\nReason: {content}"
+        
         return content
     except Exception as e:
-        return f"Fix: # Check manually\nReason: AI Error: {str(e)}"
+        return f"Fix: # Error\nReason: {str(e)}"
