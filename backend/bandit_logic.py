@@ -22,21 +22,22 @@ def run_sast_analysis(file_path):
     return json.loads(result.stdout)
 
 def get_promt(target_line_text, bandit_issue):
-    return f"""Your task: Rewrite the following Python line to remove the Bandit security vulnerability.
+    return f"""Task: Fix the Python security vulnerability in the provided code line.
+Vulnerable code: {target_line_text.strip()}
+Issue: {bandit_issue}
 
-Vulnerable Line: {target_line_text.strip()}
-Bandit Issue: {bandit_issue}
+Instructions:
+- Provide a secure version of the code.
+- If multiple lines are needed, use \\n for newlines.
+- Keep the logic identical, only remove the security flaw.
+- Your output must follow the format: 'Fix: <code_here>' then 'Reason: <explanation_here>'.
 
-RULES:
-- For SQL (B608): Use '?' or '%s' placeholders. Example: execute("... WHERE id = ?", (val,))
-- For Command Injection (B602/B605): ALWAYS use 'subprocess.run(["cmd", "arg"])'. NEVER use os.system.
-- For Hardcoded Passwords (B105): Use 'os.getenv("SECRET_NAME")'.
-- For Weak Hash (B303): Use 'hashlib.sha256'.
-- For Pickle (B301): Use 'json.loads' or add '# nosec' if change is impossible.
-- ONLY output the fixed code and a short reason.
+Example:
+Fix: cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
+Reason: Use parameterized queries to prevent SQL injection.
 
-Fix:
-Reason:"""
+Output:
+Fix:"""
 
 def start_analyze(path_to_test):
     report = run_sast_analysis(path_to_test)

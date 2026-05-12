@@ -1,15 +1,24 @@
 from ai_logic import LocalAI
 
-# Создаем объект один раз при импорте, чтобы не грузить модель на каждый чих
+# Оставляем инициализацию здесь
 ai_engine = LocalAI()
 
 def ask_ai(prompt):
     try:
-        # Вызываем локальный инференс
-        content = ai_engine.get_completion(prompt)
+        raw_content = ai_engine.get_completion(prompt)
         
-        # Очистка от мусора
-        clean_content = content.replace("```python", "").replace("```", "").strip()
-        return clean_content
+        # 1. Убираем Markdown блоки
+        content = raw_content.replace("```python", "").replace("```", "").strip()
+        
+        # 2. Если модель выдала "Fix:" несколько раз (бывает у мелких моделей),
+        # берем только первую часть до Reason
+        if content.count("Fix:") > 1:
+            content = "Fix:" + content.split("Fix:")[1]
+            
+        # 3. Гарантируем, что Fix и Reason разделены
+        if "Reason:" not in content:
+            content += "\nReason: Security improvement based on Bandit report."
+            
+        return content
     except Exception as e:
-        return f"AI Error: {str(e)}"
+        return f"Fix: # Check manually\nReason: AI Error: {str(e)}"
