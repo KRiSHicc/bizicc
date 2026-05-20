@@ -1,30 +1,45 @@
+from openai import OpenAI
 from ai_logic import LocalAI
 
-# Флаг режима (пока хардкод, потом вынесем в настройки)
-USE_FULL_FIX = False 
+local_engine = None
 
-ai_engine = LocalAI()
+def ask_ai(prompt, mode, url, key, model_name):
+    # РЕЖИМ ЛОКАЛЬНОЙ МОДЕЛИ (GGUF)
+    if mode == "local":
+        global local_engine
+        if local_engine is None:
+            local_engine = LocalAI()
+        
+        raw_res = local_engine.get_completion(prompt)
+        # Режем код, оставляем только теорию
+        reason = raw_res.split("Reason:")[-1] if "Reason:" in raw_res else raw_res
+        return f"Fix: # Manual fix required\nReason: {reason.strip()}"
+    
+    # РЕЖИМ API (Ollama, LM Studio, OpenAI)
+    else:
+        try:
+            # Настройка клиента под конкретный URL
+            # Для LM Studio: http://localhost:1234/v1
+            # Для Ollama: http://localhost:11434/v1
+            api_client = OpenAI(base_url=url, api_key=key or "no-key")
 
-def ask_ai(prompt):
-    try:
-        content = ai_engine.get_completion(prompt)
-        
-        # Разделяем ответ на Fix и Reason
-        # Нам нужно убедиться, что Fix пустой или содержит заглушку,
-        # которая не будет применяться как код.
-        
-        if not USE_FULL_FIX:
-            # Ищем где начинается причина
-            if "Reason:" in content:
-                reason_part = content.split("Reason:")[-1].strip()
-                # Возвращаем формат, где Fix пустой. 
-                # Важно: если после 'Fix:' ничего нет, регулярка в TS может не сработать,
-                # поэтому пишем комментарий, который не испортит код при случайном нажатии.
-                return f"Fix: # Manual fix required\nReason: {reason_part}"
-            else:
-                # Если модель выдала кашу без Reason
-                return f"Fix: # Manual fix required\nReason: {content}"
-        
-        return content
-    except Exception as e:
-        return f"Fix: # Error\nReason: {str(e)}"
+            completion = api_client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": "You are a security expert. Format output: 'Fix: <code_line>' and 'Reason: <why>'."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.1
+            )
+            ai_content = completion.choices[0].message.content.strip()
+            
+            # Отладочный принт в консоль uvicorn, чтобы видеть реальный ответ модели
+            print(f"\n[DEBUG AI RESPONSE for model {model_name}]:\n{ai_content}\n")
+            
+            # Убираем markdown-подсветку, если модель её всё-таки навалила
+            ai_content = ai_content.replace("```python", "").replace("```", "").strip()
+            return ai_content
+
+        except Exception as e:
+            print(f"[API ERROR]: {str(e)}")
+            return f"Fix: # API Connection Error\nReason: {str(e)}"

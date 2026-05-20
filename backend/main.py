@@ -8,16 +8,23 @@ app = FastAPI()
 
 class AnalysisRequest(BaseModel):
     file_path: str
+    ai_mode: str = "local"
+    api_url: str = "http://127.0.0.1:11434/v1"
+    api_key: str = ""
+    ai_model_id: str = "gpt-4o-mini"
 
 @app.post("/analyze")
 async def analyze(request: AnalysisRequest):
-
-    # Используем данные из brequest
-    report, ai_results = bandit_logic.start_analyze(request.file_path)
-
-    # Возвращаем словарь — FastAPI сам превратит его в JSON
+    # Передаем настройки в логику анализа
+    report, ai_results = bandit_logic.start_analyze(
+        request.file_path, 
+        request.ai_mode, 
+        request.api_url, 
+        request.api_key,
+        request.ai_model_id
+    )
     return {
         "status": "success",
-        "raw_report": report, # Весь отчет Bandit
-        "prompts": ai_results     # Ответы ИИ
+        "raw_report": report,
+        "prompts": ai_results
     }

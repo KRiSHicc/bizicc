@@ -33,7 +33,7 @@ Reason: <short explanation why this is dangerous>
 Output:
 Fix:"""
 
-def start_analyze(path_to_test):
+def start_analyze(path_to_test, ai_mode="local", api_url="", api_key="", ai_model_id="gpt-4o-mini"):
     report = run_sast_analysis(path_to_test)
 
     if "error" in report:
@@ -49,16 +49,12 @@ def start_analyze(path_to_test):
             line = issue["line_number"]
             msg = issue["issue_text"]
             
-            # Берем текст конкретной строки
             target_line_text = lines[line - 1] 
-            
-            # Формируем промпт для ИИ
             prompt = get_promt(target_line_text, msg)
 
-            # Получаем ответ от локальной модели через ai_manager
-            answer = ask_ai(prompt)
+            # Передаем настройки в ai_manager
+            answer = ask_ai(prompt, ai_mode, api_url, api_key, ai_model_id)
             
-            # Возвращаем старый добрый формат объекта
             ai_responses.append({
                 "line": line,
                 "issue": msg,

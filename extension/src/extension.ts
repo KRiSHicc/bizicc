@@ -19,6 +19,12 @@ export function activate(context: vscode.ExtensionContext) {
 
       const filePath = editor.document.fileName;
 
+      const config = vscode.workspace.getConfiguration("bizicc");
+      const aiMode = config.get("aiMode");
+      const apiUrl = config.get("apiUrl");
+      const apiKey = config.get("apiKey");
+      const aiModelId = config.get("aiModelId", "gpt-4o-mini");
+
       // Показываем индикатор загрузки в статус-баре
       vscode.window.withProgress(
         {
@@ -28,9 +34,12 @@ export function activate(context: vscode.ExtensionContext) {
         },
         async () => {
           try {
-            // Стучимся к FastAPI бэкенду
             const response = await axios.post("http://127.0.0.1:8000/analyze", {
               file_path: filePath,
+              ai_mode: aiMode,
+              api_url: apiUrl,
+              api_key: apiKey,
+              ai_model_id: aiModelId,
             });
 
             const issues = response.data.prompts; // Тот самый список с Fix и Reason
@@ -131,15 +140,15 @@ class BiziccCodeActionProvider implements vscode.CodeActionProvider {
     );
 
     // Вытаскиваем код из объяснения (ищем блок после "Fix:")
-    const explanation = diagnostic.message;
-    const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
-    const newCode = fixMatch ? fixMatch[1].trim() : null;
+  const explanation = diagnostic.message;
+  const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
+  const newCode = fixMatch ? fixMatch[1].trim() : null;
 
-    if (newCode) {
-      const edit = new vscode.WorkspaceEdit();
-      // Заменяем всю строку на новый код от ИИ
-      edit.replace(document.uri, diagnostic.range, newCode);
-      fix.edit = edit;
+  // Если модель прислала реальный код (а не заглушку ручного фикса), активируем лампочку
+  if (newCode && !newCode.includes("# Manual fix required")) {
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(document.uri, diagnostic.range, newCode);
+    fix.edit = edit;
     }
 
     fix.diagnostics = [diagnostic];

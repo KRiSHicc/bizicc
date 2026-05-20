@@ -4,7 +4,7 @@
   "description": "AI Security Scanner for Python",
   "version": "0.0.1",
   "engines": {
-    "vscode": "^1.80.0" 
+    "vscode": "^1.80.0"
   },
   "main": "./out/extension.js",
   "activationEvents": [],
@@ -12,9 +12,40 @@
     "commands": [
       {
         "command": "bizicc.analyzeFile",
-        "title": "BIZICC: Analyze Python Security"
+        "title": "BIZICC: Analyze File"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "BIZICC",
+      "properties": {
+        "bizicc.aiMode": {
+          "type": "string",
+          "default": "local",
+          "enum": [
+            "local",
+            "ollama",
+            "openai_api"
+          ],
+          "description": "Выберите режим работы ИИ: локальный (только советы) или API (с авто-фиксами)"
+        },
+        "bizicc.apiUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434/v1",
+          "description": "URL вашего API (для Ollama обычно http://localhost:11434/v1)"
+        },
+        "bizicc.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Ваш API ключ (если требуется)",
+          "editPresentation": "password"
+        },
+        "bizicc.aiModelId": {
+          "type": "string",
+          "default": "gpt-4o-mini",
+          "description": "ID модели для API (например: gpt-4o-mini, qwen2.5-coder-7b)"
+        }
+      }
+    }
   },
   "dependencies": {
     "axios": "^1.6.0"
