@@ -20,10 +20,18 @@ export function activate(context: vscode.ExtensionContext) {
       const filePath = editor.document.fileName;
 
       const config = vscode.workspace.getConfiguration("bizicc");
-      const aiMode = config.get("aiMode");
-      const apiUrl = config.get("apiUrl");
-      const apiKey = config.get("apiKey");
-      const aiModelId = config.get("aiModelId", "gpt-4o-mini");
+
+      // Строго указываем <string>, чтобы VS Code читал актуальный тип из package.json
+      const aiMode = config.get<string>("aiMode", "local");
+      const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
+      const apiKey = config.get<string>("apiKey", "");
+      const aiModelId = config.get<string>("aiModelId", "gpt-4o-mini");
+
+      // Показываем в статус-баре, что РЕАЛЬНО улетает на бэкенд при клике
+      vscode.window.setStatusBarMessage(
+        `BIZICC Отправка: ${aiMode} | ${aiModelId}`,
+        4000,
+      );
 
       // Показываем индикатор загрузки в статус-баре
       vscode.window.withProgress(
@@ -140,15 +148,15 @@ class BiziccCodeActionProvider implements vscode.CodeActionProvider {
     );
 
     // Вытаскиваем код из объяснения (ищем блок после "Fix:")
-  const explanation = diagnostic.message;
-  const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
-  const newCode = fixMatch ? fixMatch[1].trim() : null;
+    const explanation = diagnostic.message;
+    const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
+    const newCode = fixMatch ? fixMatch[1].trim() : null;
 
-  // Если модель прислала реальный код (а не заглушку ручного фикса), активируем лампочку
-  if (newCode && !newCode.includes("# Manual fix required")) {
-    const edit = new vscode.WorkspaceEdit();
-    edit.replace(document.uri, diagnostic.range, newCode);
-    fix.edit = edit;
+    // Если модель прислала реальный код (а не заглушку ручного фикса), активируем лампочку
+    if (newCode && !newCode.includes("# Manual fix required")) {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(document.uri, diagnostic.range, newCode);
+      fix.edit = edit;
     }
 
     fix.diagnostics = [diagnostic];

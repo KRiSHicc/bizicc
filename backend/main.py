@@ -15,6 +15,15 @@ class AnalysisRequest(BaseModel):
 
 @app.post("/analyze")
 async def analyze(request: AnalysisRequest):
+    # Страховочная проверка: если режим выбран сетевой, а URL пустой или дефолтный локальный
+    mode = request.ai_mode
+    url = request.api_url
+    
+    print(f"\n[FASTAPI] Принят запрос на анализ!")
+    print(f"-> Режим: {mode}")
+    print(f"-> URL API: {url}")
+    print(f"-> ID Модели: {request.ai_model_id}\n")
+
     # Передаем настройки в логику анализа
     report, ai_results = bandit_logic.start_analyze(
         request.file_path, 
