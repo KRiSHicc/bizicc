@@ -21,6 +21,7 @@ class AnalysisRequest(BaseModel):
     api_url: str = "http://127.0.0.1:11434/v1"
     api_key: str = ""
     ai_model_id: str = "gpt-4o-mini"
+    language: str = "Russian"
 
 @app.post("/analyze")
 async def analyze(request: AnalysisRequest):
@@ -32,6 +33,7 @@ async def analyze(request: AnalysisRequest):
     print(f"-> Режим: {mode}")
     print(f"-> URL API: {url}")
     print(f"-> ID Модели: {request.ai_model_id}\n")
+    print(f"-> ВЫБРАННЫЙ ЯЗЫК В ЗАПРОСЕ: '{request.language}'")
 
     # Передаем настройки в логику анализа
     report, ai_results = bandit_logic.start_analyze(
@@ -39,7 +41,8 @@ async def analyze(request: AnalysisRequest):
         request.ai_mode, 
         request.api_url, 
         request.api_key,
-        request.ai_model_id
+        request.ai_model_id,
+        request.language
     )
     return {
         "status": "success",

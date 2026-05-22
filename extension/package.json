@@ -57,6 +57,15 @@
           "default": "",
           "description": "Ваш API ключ (требуется для режима 'openai_api')",
           "editPresentation": "password"
+        },
+        "bizicc.language": {
+          "type": "string",
+          "default": "Russian",
+          "enum": [
+            "Russian",
+            "English"
+          ],
+          "description": "Язык, на котором ИИ будет выводить пояснения и рекомендации по исправлению уязвимостей."
         }
       }
     }

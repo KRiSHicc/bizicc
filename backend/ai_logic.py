@@ -17,14 +17,14 @@ class LocalAI:
             verbose=False
         )
 
-    def get_completion(self, prompt):
-        # Обертка ChatML для корректной работы Qwen
-        formatted_prompt = f"<|im_start|>system\nYou are a security expert. Output strictly 'Fix:' and 'Reason:'.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+    def get_completion(self, prompt, language="Russian"):
+        lang_rule = "на РУССКОМ языке" if language.lower() == "russian" else "in English"
+        formatted_prompt = f"<|im_start|>system\nYou are a security expert. Output strictly 'Fix:' and 'Reason:'. Write explanation strictly {lang_rule}.<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
         
         response = self.llm(
             formatted_prompt,
             max_tokens=512,
-            temperature=0, # Для стабильности исправлений
+            temperature=0, 
             stop=["<|im_end|>", "<|im_start|>"],
             echo=False
         )

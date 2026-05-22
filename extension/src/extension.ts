@@ -71,6 +71,8 @@ export function activate(context: vscode.ExtensionContext) {
       const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
       const apiKey = config.get<string>("apiKey", "");
       
+      const language = config.get<string>("language", "Russian");
+
       // Динамически определяем, какой ID модели отправить на бэкенд
       let activeModelId = "";
       if (aiMode === "local") {
@@ -102,6 +104,7 @@ export function activate(context: vscode.ExtensionContext) {
               api_url: apiUrl,
               api_key: apiKey,
               ai_model_id: activeModelId,
+              language: language
             });
 
             const issues = response.data.prompts; // Тот самый список с Fix и Reason
