@@ -13,6 +13,10 @@
       {
         "command": "bizicc.analyzeFile",
         "title": "BIZICC: Analyze File"
+      },
+      {
+        "command": "bizicc.downloadModel",
+        "title": "BIZICC: Download GGUF Model from HuggingFace"
       }
     ],
     "configuration": {

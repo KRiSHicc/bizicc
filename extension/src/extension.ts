@@ -117,6 +117,113 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(disposable);
+
+  // Команда для скачивания модели с HuggingFace
+  let downloadDisposable = vscode.commands.registerCommand(
+    "bizicc.downloadModel",
+    async () => {
+      // 1. Запрашиваем репозиторий
+      const repoId = await vscode.window.showInputBox({
+        prompt: "Введите HuggingFace Repo ID (Формат: Юзер/Репозиторий)",
+        placeHolder: "Например: unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+        value: "unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+      });
+
+      if (!repoId) return;
+
+      // Показываем уведомление, что мы проверяем репозиторий
+      vscode.window.setStatusBarMessage(
+        "⏳ Проверяю репозиторий на HuggingFace...",
+        3000,
+      );
+
+      let availableQuants: string[] = [];
+      try {
+        const quantsRes = await axios.post("http://127.0.0.1:8000/get_quants", {
+          repo_id: repoId,
+        });
+        availableQuants = quantsRes.data.quants;
+      } catch (err: any) {
+        vscode.window.showErrorMessage(
+          `Ошибка: Не удалось найти кванты в '${repoId}'. Убедись, что это GGUF репозиторий.`,
+        );
+        return;
+      }
+
+      // 2. Формируем список для QuickPick на основе ответа бэкенда
+      const quickPickItems = availableQuants.map((q) => ({
+        label: q,
+        description: `Скачать файл конфигурации ${q.toUpperCase()}`,
+      }));
+
+      const selectedQuant = await vscode.window.showQuickPick(quickPickItems, {
+        placeHolder: `Найдено квантов: ${availableQuants.length}. Выберите подходящий:`,
+      });
+
+      if (!selectedQuant) return;
+      const quantType = selectedQuant.label;
+
+      // 3. Отправляем запрос на загрузку
+      try {
+        const startRes = await axios.post(
+          "http://127.0.0.1:8000/download_model",
+          {
+            repo_id: repoId,
+            quant_type: quantType,
+          },
+        );
+
+        const taskId = startRes.data.task_id;
+
+        // 4. Запускаем красивый прогресс-бар в VS Code
+        vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `BIZICC: Загрузка модели [${quantType.toUpperCase()}]`,
+            cancellable: false,
+          },
+          async (progress) => {
+            let isDone = false;
+            while (!isDone) {
+              // Спим 1.5 секунды между опросами статуса
+              await new Promise(resolve => (globalThis as any).setTimeout(resolve, 1500));
+
+              try {
+                const statusRes = await axios.get(
+                  `http://127.0.0.1:8000/download_status/${taskId}`,
+                );
+                const { status, message } = statusRes.data;
+
+                // Обновляем текст внутри уведомления VS Code
+                progress.report({ message: message });
+
+                if (status === "completed") {
+                  isDone = true;
+                  vscode.window.showInformationMessage(
+                    `🚀 Модель ${repoId} (${quantType}) успешно загружена локально!`,
+                  );
+                } else if (status === "error") {
+                  isDone = true;
+                  vscode.window.showErrorMessage(`Ошибка загрузки: ${message}`);
+                }
+              } catch (statusErr) {
+                isDone = true;
+                vscode.window.showErrorMessage(
+                  "Потеряна связь с бэкендом при загрузке модели.",
+                );
+              }
+            }
+          },
+        );
+      } catch (error) {
+        vscode.window.showErrorMessage(
+          "Не удалось запустить процесс загрузки на бэкенде.",
+        );
+      }
+    },
+  );
+
+  context.subscriptions.push(downloadDisposable);
 }
 
 export function deactivate() {}
