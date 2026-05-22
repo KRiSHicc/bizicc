@@ -16,15 +16,15 @@ export function activate(context: vscode.ExtensionContext) {
   const extensionPath = context.extensionPath;
   // Скрипт запуска для Linux (используем venv из корня проекта)
   const startCommand = `../venv/bin/python -m uvicorn main:app --port 8000`;
-  
+
   outputChannel.appendLine("Запуск фонового сервера FastAPI...");
-  
+
   // Запускаем процесс, указав рабочую директорию (cwd) как папку backend
   serverProcess = exec(startCommand, {
     cwd: `${extensionPath}/../backend`,
   });
 
-  serverProcess.on('error', (err) => {
+  serverProcess.on("error", (err) => {
     vscode.window.showErrorMessage(`Ошибка запуска процесса: ${err.message}`);
   });
 
@@ -70,13 +70,16 @@ export function activate(context: vscode.ExtensionContext) {
       const aiMode = config.get<string>("aiMode", "local");
       const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
       const apiKey = config.get<string>("apiKey", "");
-      
+
       const language = config.get<string>("language", "Russian");
 
       // Динамически определяем, какой ID модели отправить на бэкенд
       let activeModelId = "";
       if (aiMode === "local") {
-        activeModelId = config.get<string>("localModel", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf");
+        activeModelId = config.get<string>(
+          "localModel",
+          "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+        );
       } else if (aiMode === "ollama") {
         activeModelId = config.get<string>("ollamaModel", "qwen2.5-coder:1.5b");
       } else {
@@ -104,7 +107,7 @@ export function activate(context: vscode.ExtensionContext) {
               api_url: apiUrl,
               api_key: apiKey,
               ai_model_id: activeModelId,
-              language: language
+              language: language,
             });
 
             const issues = response.data.prompts; // Тот самый список с Fix и Reason
@@ -157,6 +160,17 @@ export function activate(context: vscode.ExtensionContext) {
                     BiziccCodeActionProvider.providedCodeActionKinds,
                 },
               ),
+            );
+
+            context.subscriptions.push(
+              vscode.workspace.onDidChangeTextDocument((event) => {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor && event.document === activeEditor.document) {
+                  // Очищаем старые маркеры или запускаем быстрый ре-анализ Bandit
+                  // Если код изменился, старые Diagnostic уязвимостей для этой строки можно удалить
+                  diagnosticCollection.delete(event.document.uri);
+                }
+              }),
             );
 
             outputChannel.show();
