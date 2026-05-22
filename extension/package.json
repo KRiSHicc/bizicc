@@ -30,23 +30,33 @@
             "ollama",
             "openai_api"
           ],
-          "description": "Выберите режим работы ИИ: локальный (только советы) или API (с авто-фиксами)"
+          "description": "Выберите режим работы ИИ: локальный (GGUF), Ollama или внешнее API."
+        },
+        "bizicc.localModel": {
+          "type": "string",
+          "default": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+          "description": "Имя файла локальной модели (.gguf) из папки models/. Применяется в режиме 'local'."
+        },
+        "bizicc.ollamaModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:1.5b",
+          "description": "Название модели, развернутой в Ollama. Применяется в режиме 'ollama'."
+        },
+        "bizicc.apiModel": {
+          "type": "string",
+          "default": "gpt-4o-mini",
+          "description": "ID модели для API (AI Tunnel / OpenAI). Применяется в режиме 'openai_api'."
         },
         "bizicc.apiUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434/v1",
-          "description": "URL вашего API (для Ollama обычно http://localhost:11434/v1)"
+          "description": "URL вашего API (для Ollama обычно http://localhost:11434/v1, для AI Tunnel - свой эндпоинт)"
         },
         "bizicc.apiKey": {
           "type": "string",
           "default": "",
-          "description": "Ваш API ключ (если требуется)",
+          "description": "Ваш API ключ (требуется для режима 'openai_api')",
           "editPresentation": "password"
-        },
-        "bizicc.aiModelId": {
-          "type": "string",
-          "default": "gpt-4o-mini",
-          "description": "ID модели для API (например: gpt-4o-mini, qwen2.5-coder-7b)"
         }
       }
     }

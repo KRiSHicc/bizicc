@@ -1,10 +1,56 @@
 import * as vscode from "vscode";
 import axios from "axios";
+import { exec, ChildProcess } from "child_process";
+
+let serverProcess: ChildProcess | null = null;
+let outputChannel: vscode.OutputChannel;
 
 const diagnosticCollection =
   vscode.languages.createDiagnosticCollection("bizicc");
 
 export function activate(context: vscode.ExtensionContext) {
+  // Создаем канал в панели "Выходные данные" для логов бэкенда
+  outputChannel = vscode.window.createOutputChannel("BIZICC Backend");
+
+  // Определяем путь к бэкенду и виртуальному окружению (поднимись из extension в корень и зайди в backend)
+  const extensionPath = context.extensionPath;
+  // Скрипт запуска для Linux (используем venv из корня проекта)
+  const startCommand = `../venv/bin/python -m uvicorn main:app --port 8000`;
+  
+  outputChannel.appendLine("Запуск фонового сервера FastAPI...");
+  
+  // Запускаем процесс, указав рабочую директорию (cwd) как папку backend
+  serverProcess = exec(startCommand, {
+    cwd: `${extensionPath}/../backend`,
+  });
+
+  serverProcess.on('error', (err) => {
+    vscode.window.showErrorMessage(`Ошибка запуска процесса: ${err.message}`);
+  });
+
+  // Перенаправляем логи uvicorn в нашу панель Output
+  serverProcess.stdout?.on("data", (data: string | any) => {
+    outputChannel.append(data.toString());
+  });
+
+  serverProcess.stderr?.on("data", (data: string | any) => {
+    outputChannel.append(data.toString());
+  });
+
+  serverProcess.on("close", (code: number | null) => {
+    outputChannel.appendLine(`Сервер остановился с кодом: ${code}`);
+  });
+
+  // Убиваем сервер, когда VS Code закрывается
+  context.subscriptions.push({
+    dispose: () => {
+      if (serverProcess) {
+        outputChannel.appendLine("Уничтожение процесса сервера...");
+        serverProcess.kill();
+      }
+    },
+  });
+
   // Регистрируем команду, которую прописали в package.json
   let disposable = vscode.commands.registerCommand(
     "bizicc.analyzeFile",
@@ -21,15 +67,23 @@ export function activate(context: vscode.ExtensionContext) {
 
       const config = vscode.workspace.getConfiguration("bizicc");
 
-      // Строго указываем <string>, чтобы VS Code читал актуальный тип из package.json
       const aiMode = config.get<string>("aiMode", "local");
       const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
       const apiKey = config.get<string>("apiKey", "");
-      const aiModelId = config.get<string>("aiModelId", "gpt-4o-mini");
+      
+      // Динамически определяем, какой ID модели отправить на бэкенд
+      let activeModelId = "";
+      if (aiMode === "local") {
+        activeModelId = config.get<string>("localModel", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf");
+      } else if (aiMode === "ollama") {
+        activeModelId = config.get<string>("ollamaModel", "qwen2.5-coder:1.5b");
+      } else {
+        activeModelId = config.get<string>("apiModel", "gpt-4o-mini");
+      }
 
-      // Показываем в статус-баре, что РЕАЛЬНО улетает на бэкенд при клике
+      // Показываем в статус-баре актуальную информацию
       vscode.window.setStatusBarMessage(
-        `BIZICC Отправка: ${aiMode} | ${aiModelId}`,
+        `BIZICC Отправка: ${aiMode} | ${activeModelId}`,
         4000,
       );
 
@@ -47,7 +101,7 @@ export function activate(context: vscode.ExtensionContext) {
               ai_mode: aiMode,
               api_url: apiUrl,
               api_key: apiKey,
-              ai_model_id: aiModelId,
+              ai_model_id: activeModelId,
             });
 
             const issues = response.data.prompts; // Тот самый список с Fix и Reason
@@ -186,7 +240,9 @@ export function activate(context: vscode.ExtensionContext) {
             let isDone = false;
             while (!isDone) {
               // Спим 1.5 секунды между опросами статуса
-              await new Promise(resolve => (globalThis as any).setTimeout(resolve, 1500));
+              await new Promise((resolve) =>
+                (globalThis as any).setTimeout(resolve, 1500),
+              );
 
               try {
                 const statusRes = await axios.get(
