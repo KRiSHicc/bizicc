@@ -1,57 +1,51 @@
+// extension/src/extension.ts
 import * as vscode from "vscode";
 import axios from "axios";
-import { exec, ChildProcess } from "child_process";
+import { spawn, ChildProcess } from "child_process";
+import * as path from "path";
 
 let serverProcess: ChildProcess | null = null;
 let outputChannel: vscode.OutputChannel;
 
-const diagnosticCollection =
-  vscode.languages.createDiagnosticCollection("bizicc");
+const diagnosticCollection = vscode.languages.createDiagnosticCollection("bizicc");
 
 export function activate(context: vscode.ExtensionContext) {
-  // Создаем канал в панели "Выходные данные" для логов бэкенда
   outputChannel = vscode.window.createOutputChannel("BIZICC Backend");
-
-  // Определяем путь к бэкенду и виртуальному окружению (поднимись из extension в корень и зайди в backend)
-  const extensionPath = context.extensionPath;
-  // Скрипт запуска для Linux (используем venv из корня проекта)
-  const startCommand = `../venv/bin/python -m uvicorn main:app --port 8000`;
+  
+  // Правильное формирование путей для кроссплатформенности
+  const backendPath = path.join(context.extensionPath, "..", "backend");
+  const pythonPath = path.join(context.extensionPath, "..", "venv", "bin", "python");
 
   outputChannel.appendLine("Запуск фонового сервера FastAPI...");
 
-  // Запускаем процесс, указав рабочую директорию (cwd) как папку backend
-  serverProcess = exec(startCommand, {
-    cwd: `${extensionPath}/../backend`,
+  // Используем spawn вместо exec для корректного убивания процесса без фантомных shell
+  serverProcess = spawn(pythonPath, ["-m", "uvicorn", "main:app", "--port", "8000"], {
+    cwd: backendPath,
   });
 
-  serverProcess.on("error", (err) => {
-    vscode.window.showErrorMessage(`Ошибка запуска процесса: ${err.message}`);
-  });
-
-  // Перенаправляем логи uvicorn в нашу панель Output
-  serverProcess.stdout?.on("data", (data: string | any) => {
+  serverProcess.stdout?.on("data", (data: any) => {
     outputChannel.append(data.toString());
   });
 
-  serverProcess.stderr?.on("data", (data: string | any) => {
+  serverProcess.stderr?.on("data", (data: any) => {
     outputChannel.append(data.toString());
   });
 
   serverProcess.on("close", (code: number | null) => {
-    outputChannel.appendLine(`Сервер остановился с кодом: ${code}`);
+    outputChannel.appendLine(`Сервер остановлен с кодом: ${code}`);
   });
 
-  // Убиваем сервер, когда VS Code закрывается
+  // Гарантированно убиваем сервер при деактивации расширения
   context.subscriptions.push({
     dispose: () => {
       if (serverProcess) {
-        outputChannel.appendLine("Уничтожение процесса сервера...");
-        serverProcess.kill();
+        outputChannel.appendLine("Завершение процесса бэкенда...");
+        serverProcess.kill("SIGTERM");
       }
     },
   });
 
-  // Регистрируем команду, которую прописали в package.json
+  // Регистрация основной команды анализа
   let disposable = vscode.commands.registerCommand(
     "bizicc.analyzeFile",
     async () => {
@@ -62,19 +56,12 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
 
-      // Проверяем, входит ли язык открытого файла в список поддерживаемых
-      const supportedLanguages = [
-        "python",
-        "cpp",
-        "go",
-        "javascript",
-        "typescript",
-      ];
+      const supportedLanguages = ["python", "cpp", "go", "javascript", "typescript"];
       const currentLanguage = editor.document.languageId;
 
       if (!supportedLanguages.includes(currentLanguage)) {
         vscode.window.showErrorMessage(
-          `Язык '${currentLanguage}' не поддерживается сканером BIZICC. Откройте Python, C++, Go или JS/TS файл!`,
+          `Язык '${currentLanguage}' не поддерживается сканером BIZICC.`
         );
         return;
       }
@@ -86,31 +73,22 @@ export function activate(context: vscode.ExtensionContext) {
       const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
       const apiKey = config.get<string>("apiKey", "");
       const language = config.get<string>("language", "Russian");
-
-      // Динамически определяем, какой ID модели отправить на бэкенд
+      
       let activeModelId = "";
       if (aiMode === "local") {
-        activeModelId = config.get<string>(
-          "localModel",
-          "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
-        );
+        activeModelId = config.get<string>("localModel", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf");
       } else if (aiMode === "ollama") {
         activeModelId = config.get<string>("ollamaModel", "qwen2.5-coder:1.5b");
       } else {
         activeModelId = config.get<string>("apiModel", "gemini-3.1-flash-lite");
       }
 
-      // Показываем в статус-баре актуальную информацию
-      vscode.window.setStatusBarMessage(
-        `BIZICC Отправка: ${aiMode} | ${activeModelId}`,
-        4000,
-      );
+      vscode.window.setStatusBarMessage(`BIZICC: ${aiMode} | ${activeModelId}`, 4000);
 
-      // Показываем индикатор загрузки в статус-баре
       vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `BIZICC: Ищем уязвимости [${currentLanguage.toUpperCase()}]...`,
+          title: `BIZICC: Анализ [${currentLanguage.toUpperCase()}]...`,
           cancellable: false,
         },
         async () => {
@@ -124,239 +102,185 @@ export function activate(context: vscode.ExtensionContext) {
               language: language,
             });
 
-            const issues = response.data.prompts; // Список с Fix и Reason от бэкенда
+            const issues = response.data.prompts;
 
             if (!issues || issues.length === 0) {
-              vscode.window.showInformationMessage(
-                "✅ Уязвимостей не найдено. Красава!",
-              );
+              vscode.window.showInformationMessage("✅ Код чист, уязвимостей не найдено!");
               return;
             }
 
-            // Создаем панель вывода
-            const outputChannelSec =
-              vscode.window.createOutputChannel("BIZICC Security");
+            const outputChannelSec = vscode.window.createOutputChannel("BIZICC Security");
             outputChannelSec.clear();
-            outputChannelSec.appendLine(
-              `--- Найдено проблем: ${issues.length} --- \n`,
-            );
+            outputChannelSec.appendLine(`--- Найдено проблем: ${issues.length} --- \n`);
 
-            // Формируем подчеркивания
             const diagnostics: vscode.Diagnostic[] = [];
-
+            
             issues.forEach((item: any) => {
+              // Создаем зону подсветки на всю проблемную строку
               const range = new vscode.Range(
                 new vscode.Position(item.line - 1, 0),
-                new vscode.Position(item.line - 1, 100),
+                new vscode.Position(item.line - 1, 100)
               );
 
               const diagnostic = new vscode.Diagnostic(
                 range,
                 `${item.issue}\n\n${item.explanation}`,
-                vscode.DiagnosticSeverity.Warning,
+                vscode.DiagnosticSeverity.Warning
               );
 
               diagnostic.source = "BIZICC";
               diagnostics.push(diagnostic);
             });
 
-            // Применяем маркеры к текущему файлу
             diagnosticCollection.set(editor.document.uri, diagnostics);
 
-            // АКТИВАЦИЯ ЛАМПОЧЕК: Регистрируем провайдер быстрых фиксов специально под текущий язык файла
+            // Активация "лампочек" для автоисправления
             context.subscriptions.push(
               vscode.languages.registerCodeActionsProvider(
                 currentLanguage,
                 new BiziccCodeActionProvider(),
-                {
-                  providedCodeActionKinds:
-                    BiziccCodeActionProvider.providedCodeActionKinds,
-                },
-              ),
+                { providedCodeActionKinds: BiziccCodeActionProvider.providedCodeActionKinds }
+              )
             );
 
+            // Очищаем диагностику при изменении файла
             context.subscriptions.push(
-              vscode.workspace.onDidChangeTextDocument(
-                (event: vscode.TextDocumentChangeEvent) => {
-                  const activeEditor = vscode.window.activeTextEditor;
-                  if (
-                    activeEditor &&
-                    event.document === activeEditor.document
-                  ) {
-                    diagnosticCollection.delete(event.document.uri);
-                  }
-                },
-              ),
+              vscode.workspace.onDidChangeTextDocument((event) => {
+                if (editor && event.document === editor.document) {
+                  diagnosticCollection.delete(event.document.uri);
+                }
+              })
             );
 
             outputChannelSec.show();
-            vscode.window.showWarningMessage(
-              `BIZICC: Найдено ${issues.length} проблем. Детали в выводе.`,
-            );
+            vscode.window.showWarningMessage(`BIZICC: Найдено ${issues.length} проблем. Детали в панели вывода.`);
+            
           } catch (error) {
-            vscode.window.showErrorMessage(
-              "Ошибка: Бэкенд не отвечает. Проверь, запущен ли FastAPI.",
-            );
+            vscode.window.showErrorMessage("Ошибка связи с бэкендом. Проверьте статус FastAPI.");
           }
-        },
+        }
       );
-    },
+    }
   );
 
   context.subscriptions.push(disposable);
 
-  // Команда для скачивания модели с HuggingFace
+  // Команда загрузки GGUF моделей с HuggingFace
   let downloadDisposable = vscode.commands.registerCommand(
     "bizicc.downloadModel",
     async () => {
-      // 1. Запрашиваем репозиторий
       const repoId = await vscode.window.showInputBox({
-        prompt: "Введите HuggingFace Repo ID (Формат: Юзер/Репозиторий)",
-        placeHolder: "Например: unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+        prompt: "HuggingFace Repo ID (Юзер/Репозиторий)",
+        placeHolder: "unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",
         value: "unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",
       });
 
       if (!repoId) return;
 
-      // Показываем уведомление, что мы проверяем репозиторий
-      vscode.window.setStatusBarMessage(
-        "⏳ Проверяю репозиторий на HuggingFace...",
-        3000,
-      );
+      vscode.window.setStatusBarMessage("⏳ Проверка репозитория...", 3000);
 
       let availableQuants: string[] = [];
       try {
-        const quantsRes = await axios.post("http://127.0.0.1:8000/get_quants", {
-          repo_id: repoId,
-        });
+        const quantsRes = await axios.post("http://127.0.0.1:8000/get_quants", { repo_id: repoId });
         availableQuants = quantsRes.data.quants;
       } catch (err: any) {
-        vscode.window.showErrorMessage(
-          `Ошибка: Не удалось найти кванты в '${repoId}'. Убедись, что это GGUF репозиторий.`,
-        );
+        vscode.window.showErrorMessage(`Ошибка: Не удалось получить кванты. Убедитесь, что это GGUF репозиторий.`);
         return;
       }
 
-      // 2. Формируем список для QuickPick на основе ответа бэкенда
       const quickPickItems = availableQuants.map((q) => ({
         label: q,
-        description: `Скачать файл конфигурации ${q.toUpperCase()}`,
+        description: `Формат ${q.toUpperCase()}`,
       }));
 
       const selectedQuant = await vscode.window.showQuickPick(quickPickItems, {
-        placeHolder: `Найдено квантов: ${availableQuants.length}. Выберите подходящий:`,
+        placeHolder: `Выберите квант для скачивания:`,
       });
 
       if (!selectedQuant) return;
-      const quantType = selectedQuant.label;
 
-      // 3. Отправляем запрос на загрузку
       try {
-        const startRes = await axios.post(
-          "http://127.0.0.1:8000/download_model",
-          {
-            repo_id: repoId,
-            quant_type: quantType,
-          },
-        );
-
+        const startRes = await axios.post("http://127.0.0.1:8000/download_model", {
+          repo_id: repoId,
+          quant_type: selectedQuant.label,
+        });
         const taskId = startRes.data.task_id;
 
-        // 4. Запускаем красивый прогресс-бар в VS Code
         vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title: `BIZICC: Загрузка модели [${quantType.toUpperCase()}]`,
+            title: `Загрузка модели [${selectedQuant.label.toUpperCase()}]`,
             cancellable: false,
           },
           async (progress) => {
             let isDone = false;
             while (!isDone) {
-              // Спим 1.5 секунды между опросами статуса
-              await new Promise((resolve) =>
-                (globalThis as any).setTimeout(resolve, 1500),
-              );
-
+              await new Promise((resolve) => setTimeout(resolve, 1500));
               try {
-                const statusRes = await axios.get(
-                  `http://127.0.0.1:8000/download_status/${taskId}`,
-                );
+                const statusRes = await axios.get(`http://127.0.0.1:8000/download_status/${taskId}`);
                 const { status, message } = statusRes.data;
 
-                // Обновляем текст внутри уведомления VS Code
                 progress.report({ message: message });
 
                 if (status === "completed") {
                   isDone = true;
-                  vscode.window.showInformationMessage(
-                    `🚀 Модель ${repoId} (${quantType}) успешно загружена локально!`,
-                  );
+                  vscode.window.showInformationMessage(`🚀 Модель ${repoId} успешно загружена!`);
                 } else if (status === "error") {
                   isDone = true;
                   vscode.window.showErrorMessage(`Ошибка загрузки: ${message}`);
                 }
               } catch (statusErr) {
                 isDone = true;
-                vscode.window.showErrorMessage(
-                  "Потеряна связь с бэкендом при загрузке модели.",
-                );
+                vscode.window.showErrorMessage("Потеряна связь с бэкендом во время загрузки.");
               }
             }
-          },
+          }
         );
       } catch (error) {
-        vscode.window.showErrorMessage(
-          "Не удалось запустить процесс загрузки на бэкенде.",
-        );
+        vscode.window.showErrorMessage("Не удалось инициировать загрузку на бэкенде.");
       }
-    },
+    }
   );
 
   context.subscriptions.push(downloadDisposable);
 }
 
-export function deactivate() {}
+export function deactivate() {
+  if (serverProcess) {
+    serverProcess.kill("SIGTERM");
+  }
+}
 
-// Провайдер "быстрых фиксов" (лампочки)
+// Провайдер Quick Fix для замены уязвимого кода
 class BiziccCodeActionProvider implements vscode.CodeActionProvider {
-  public static readonly providedCodeActionKinds = [
-    vscode.CodeActionKind.QuickFix,
-  ];
+  public static readonly providedCodeActionKinds = [vscode.CodeActionKind.QuickFix];
 
   provideCodeActions(
     document: vscode.TextDocument,
     range: vscode.Range | vscode.Selection,
-    context: vscode.CodeActionContext,
+    context: vscode.CodeActionContext
   ): vscode.CodeAction[] {
-    // Для каждой найденной диагностики (желтой линии) создаем действие
     return context.diagnostics
       .filter((diagnostic) => diagnostic.source === "BIZICC")
       .map((diagnostic) => this.createFix(document, diagnostic));
   }
 
-  private createFix(
-    document: vscode.TextDocument,
-    diagnostic: vscode.Diagnostic,
-  ): vscode.CodeAction {
-    const fix = new vscode.CodeAction(
-      "Исправить с помощью BIZICC",
-      vscode.CodeActionKind.QuickFix,
-    );
-
-    // Вытаскиваем код из объяснения (ищем блок после "Fix:")
+  private createFix(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): vscode.CodeAction {
+    const fix = new vscode.CodeAction("BIZICC: Применить безопасный код", vscode.CodeActionKind.QuickFix);
+    
     const explanation = diagnostic.message;
+    // Парсим ответ ИИ: извлекаем все между "Fix:" и "Reason:"
     const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
     const newCode = fixMatch ? fixMatch[1].trim() : null;
 
-    // Если модель прислала реальный код (а не заглушку ручного фикса), активируем лампочку
-    if (newCode && !newCode.includes("# Manual fix required")) {
+    if (newCode && !newCode.includes("Ручное исправление требуется") && !newCode.includes("Manual fix required")) {
       const edit = new vscode.WorkspaceEdit();
       edit.replace(document.uri, diagnostic.range, newCode);
       fix.edit = edit;
+      fix.isPreferred = true;
     }
 
     fix.diagnostics = [diagnostic];
-    fix.isPreferred = true; // Сделать основным вариантом
     return fix;
   }
 }

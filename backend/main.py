@@ -4,15 +4,15 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 import download_model
 
-# анализаторы
+# Импорт анализаторов
 from bandit_logic import BanditAnalyzer
 from cpp_logic import CppAnalyzer
 from go_logic import GoAnalyzer
 from js_logic import JsAnalyzer
 
-app = FastAPI()
+app = FastAPI(title="BIZICC API", description="Local-first AI SAST Backend")
 
-# Маппинг расширений файлов на соответствующие классы стратегий
+# Словарь поддерживаемых языков и соответствующих им анализаторов
 ANALYZER_STRATEGIES = {
     ".py": BanditAnalyzer,
     ".cpp": CppAnalyzer,
@@ -44,15 +44,12 @@ class AnalysisRequest(BaseModel):
 
 @app.post("/analyze")
 async def analyze(request: AnalysisRequest):
+    """
+    Основной эндпоинт для статического анализа файла и последующей проверки через ИИ.
+    """
     file_path = request.file_path
     _, ext = os.path.splitext(file_path.lower())
 
-    print(f"\n[FASTAPI] Принят запрос на мультиплатформенный анализ!")
-    print(f"-> Файл: {file_path} (Расширение: {ext})")
-    print(f"-> Режим ИИ: {request.ai_mode}")
-    print(f"-> Язык ответов: {request.language}")
-
-    # Выбор нужной стратегии
     analyzer_class = ANALYZER_STRATEGIES.get(ext)
     if not analyzer_class:
         raise HTTPException(
@@ -60,10 +57,9 @@ async def analyze(request: AnalysisRequest):
             detail=f"Расширение файла '{ext}' не поддерживается сканером BIZICC."
         )
 
-    # Инициализируем выбранный подмодуль
     analyzer_instance = analyzer_class()
 
-    # Запускаем анализ (Инструмент -> Парсинг -> ИИ генерация)
+    # Запускаем конвейер: консольный линтер -> парсинг -> ИИ генерация
     report, ai_results = analyzer_instance.start_analyze(
         file_path=request.file_path,
         ai_mode=request.ai_mode,
@@ -73,17 +69,20 @@ async def analyze(request: AnalysisRequest):
         language=request.language
     )
 
-    if "status" in report and report["status"] == "error":
-        raise HTTPException(status_code=500, detail=report.get("message", "Internal SAST error"))
+    if report.get("status") == "error":
+        raise HTTPException(status_code=500, detail=report.get("error_message", "Внутренняя ошибка SAST"))
 
     return {
         "status": "success",
         "raw_report": report,
-        "prompts": ai_results  # Возвращает структуру с line, issue, explanation под VS Code
+        "prompts": ai_results 
     }
 
 @app.post("/get_quants")
 async def get_quants(request: QuantsRequest):
+    """
+    Получение списка доступных GGUF квантов из репозитория HuggingFace.
+    """
     quants = download_model.get_repo_quants(request.repo_id)
     if not quants:
         raise HTTPException(status_code=404, detail="GGUF файлы или кванты не найдены в репозитории")
@@ -91,8 +90,10 @@ async def get_quants(request: QuantsRequest):
 
 @app.post("/download_model")
 async def start_download(request: DownloadRequest, background_tasks: BackgroundTasks):
-    task_id = str(uuid.uuid4()) # Генерируем уникальный ID таски
-    
+    """
+    Асинхронный запуск загрузки модели. Возвращает task_id для отслеживания.
+    """
+    task_id = str(uuid.uuid4())
     background_tasks.add_task(
         download_model.download_hf_model, 
         request.repo_id, 
@@ -103,6 +104,9 @@ async def start_download(request: DownloadRequest, background_tasks: BackgroundT
 
 @app.get("/download_status/{task_id}")
 async def get_download_status(task_id: str):
+    """
+    Полллинг статуса загрузки модели.
+    """
     status = download_model.download_statuses.get(task_id)
     if not status:
         return {"status": "unknown", "message": "Задача не найдена"}
