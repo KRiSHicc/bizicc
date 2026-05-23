@@ -1,0 +1,86 @@
+{
+  "name": "bizicc",
+  "displayName": "BIZICC Security Scanner",
+  "description": "AI Security Scanner for Python",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "bizicc.analyzeFile",
+        "title": "BIZICC: Analyze File"
+      },
+      {
+        "command": "bizicc.downloadModel",
+        "title": "BIZICC: Download GGUF Model from HuggingFace"
+      }
+    ],
+    "configuration": {
+      "title": "BIZICC",
+      "properties": {
+        "bizicc.aiMode": {
+          "type": "string",
+          "default": "local",
+          "enum": [
+            "local",
+            "ollama",
+            "openai_api"
+          ],
+          "description": "Выберите режим работы ИИ: локальный (GGUF), Ollama или внешнее API."
+        },
+        "bizicc.localModel": {
+          "type": "string",
+          "default": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+          "description": "Имя файла локальной модели (.gguf) из папки models/. Применяется в режиме 'local'."
+        },
+        "bizicc.ollamaModel": {
+          "type": "string",
+          "default": "qwen2.5-coder:1.5b",
+          "description": "Название модели, развернутой в Ollama. Применяется в режиме 'ollama'."
+        },
+        "bizicc.apiModel": {
+          "type": "string",
+          "default": "gpt-4o-mini",
+          "description": "ID модели для API (AI Tunnel / OpenAI). Применяется в режиме 'openai_api'."
+        },
+        "bizicc.apiUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434/v1",
+          "description": "URL вашего API (для Ollama обычно http://localhost:11434/v1, для AI Tunnel - свой эндпоинт)"
+        },
+        "bizicc.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Ваш API ключ (требуется для режима 'openai_api')",
+          "editPresentation": "password"
+        },
+        "bizicc.language": {
+          "type": "string",
+          "default": "Russian",
+          "enum": [
+            "Russian",
+            "English"
+          ],
+          "description": "Язык, на котором ИИ будет выводить пояснения и рекомендации по исправлению уязвимостей."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "axios": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/node": "20.x",
+    "typescript": "^5.0.0"
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  }
+}
