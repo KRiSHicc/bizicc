@@ -1,71 +1,64 @@
-# bizicc README
+# BIZICC — Local-first AI SAST Extension 🛡️
 
-This is the README for your extension "bizicc". After writing up a brief description, we recommend including the following sections.
+**BIZICC** — это мощное локальное расширение для VS Code, предназначенное для статического анализа безопасности кода (SAST). Проект ориентирован на максимальную конфиденциальность (Privacy by Design) и обеспечение объяснимости уязвимостей с помощью малых языковых моделей (SLM).
 
-## Features
+## ✨ Ключевые особенности
+- **Privacy by Design**: Весь анализ и обработка кода нейросетью происходят локально. Исходный код не покидает пределы вашей рабочей машины.
+- **Двухуровневый анализ**: 
+    1. **L1 (Static Analyzer)**: Быстрый сигнатурный поиск дефектов с помощью консольных линтеров (Bandit, Flawfinder, Gosec, ESLint).
+    2. **L2 (AI Engine)**: Глубокий контекстный анализ найденных проблем с помощью нейросети.
+- **Объяснимость и Автоисправление**: ИИ не просто указывает на уязвимость, но и объясняет вектор потенциальной атаки, после чего предлагает готовый фрагмент безопасного кода (Quick Fix) прямо в редакторе.
+- **Оптимизация ресурсов**: Локальный инференс осуществляется в 4-битном квантовании на базе GGUF форматов, что позволяет запускать сканер даже на машинах без дискретной GPU.
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+## 🏗️ Архитектура системы
+Решение построено на архитектуре Клиент-Сервер и состоит из следующих компонентов:
 
-For example if there is an image subfolder under your extension project workspace:
+1. **Frontend (TypeScript)**: Расширение VS Code. Отвечает за интерфейс, выделение проблемного кода, взаимодействие с API редактора (Diagnostics, CodeActions) и управление жизненным циклом бэкенда.
+2. **Backend (Python / FastAPI)**: Легковесный диспетчер задач. Управляет вызовом профильных линтеров, парсит их выводы, подготавливает специализированные системные промпты и взаимодействует с ИИ.
+3. **Inference Engine**: Слой исполнения LLM (llama-cpp-python / Ollama / API).
 
-\!\[feature X\]\(images/feature-x.png\)
+## 🧠 Три режима работы ИИ (AI Mode)
 
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
+Вы можете переключать режимы работы ИИ в настройках расширения (`bizicc.aiMode`):
 
-## Requirements
+1. **Local (GGUF)**: Полностью автономный режим. Использует `llama-cpp-python` для запуска загруженных `.gguf` файлов прямо из папки `models/`. Идеально для максимальной приватности.
+2. **Ollama**: Интеграция с локально запущенным сервисом Ollama. Обеспечивает более высокую скорость инференса и удобное управление моделями.
+3. **OpenAI API**: Использование внешних облачных моделей (или AI-туннелей, совместимых с OpenAI API) для получения максимального качества анализа сложных уязвимостей.
 
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+## ⚙️ Установка и запуск
 
-## Extension Settings
+### Предварительные требования
+- Node.js & npm (для компиляции расширения)
+- Python 3.10+ 
+- Установленные системные линтеры: `bandit` (Python), `flawfinder` (C/C++), `gosec` (Go), `eslint` (JS/TS) 
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+### Шаг 1: Развертывание Backend
+1. Перейдите в корень проекта и создайте виртуальное окружение:  
+   `python -m venv venv`
+2. Активируйте окружение:
+   - Linux/macOS: `source venv/bin/activate`
+   - Windows: `venv\Scripts\activate`
+3. Установите зависимости бэкенда:  
+   `pip install -r requirements.txt`
 
-For example:
+### Шаг 2: Компиляция Frontend
+1. Перейдите в папку расширения:  
+   `cd extension`
+2. Установите Node-зависимости:  
+   `npm install`
+3. Запустите компиляцию TypeScript:  
+   `npm run compile`
 
-This extension contributes the following settings:
+### Шаг 3: Запуск проекта
+1. Откройте корень проекта в VS Code.
+2. Нажмите `F5`, чтобы запустить Extension Development Host (Окно отладки расширения).
+3. Бэкенд на FastAPI запустится автоматически в фоновом режиме.
+4. Откройте любой целевой файл кода, вызовите Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) и введите команду:  
+   **`BIZICC: Analyze File`**
 
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
+## 📝 Авторы
+- Разработка логики безопасности, бэкенда и инженерия промптов: **krishicc**
+- AI инфраструктура и управление моделями: **DATACRXSH**
 
-## Known Issues
-
-Calling out known issues can help limit users opening duplicate issues against your extension.
-
-## Release Notes
-
-Users appreciate release notes as you update your extension.
-
-### 1.0.0
-
-Initial release of ...
-
-### 1.0.1
-
-Fixed issue #.
-
-### 1.1.0
-
-Added features X, Y, and Z.
-
----
-
-## Following extension guidelines
-
-Ensure that you've read through the extensions guidelines and follow the best practices for creating your extension.
-
-* [Extension Guidelines](https://code.visualstudio.com/api/references/extension-guidelines)
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-basics/)
-
-**Enjoy!**
+## 📄 Лицензия
+Данный проект распространяется под лицензией MIT.

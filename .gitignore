@@ -232,3 +232,7 @@ node_modules/
 package-lock.json
 package.json
 eslint.config.mjs
+
+# Trash
+offline_packages/
+deb_pac/
