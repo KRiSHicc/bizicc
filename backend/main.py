@@ -1,12 +1,31 @@
-# Принимает запросы
-
 import uuid
+import os
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from pydantic import BaseModel
-import bandit_logic  
 import download_model
 
+# анализаторы
+from bandit_logic import BanditAnalyzer
+from cpp_logic import CppAnalyzer
+from go_logic import GoAnalyzer
+from js_logic import JsAnalyzer
+
 app = FastAPI()
+
+# Маппинг расширений файлов на соответствующие классы стратегий
+ANALYZER_STRATEGIES = {
+    ".py": BanditAnalyzer,
+    ".cpp": CppAnalyzer,
+    ".cc": CppAnalyzer,
+    ".c": CppAnalyzer,
+    ".h": CppAnalyzer,
+    ".hpp": CppAnalyzer,
+    ".go": GoAnalyzer,
+    ".js": JsAnalyzer,
+    ".jsx": JsAnalyzer,
+    ".ts": JsAnalyzer,
+    ".tsx": JsAnalyzer,
+}
 
 class QuantsRequest(BaseModel):
     repo_id: str
@@ -20,34 +39,47 @@ class AnalysisRequest(BaseModel):
     ai_mode: str = "local"
     api_url: str = "http://127.0.0.1:11434/v1"
     api_key: str = ""
-    ai_model_id: str = "gpt-4o-mini"
+    ai_model_id: str = "gemini-3.1-flash-lite"
     language: str = "Russian"
 
 @app.post("/analyze")
 async def analyze(request: AnalysisRequest):
-    # Страховочная проверка: если режим выбран сетевой, а URL пустой или дефолтный локальный
-    mode = request.ai_mode
-    url = request.api_url
-    
-    print(f"\n[FASTAPI] Принят запрос на анализ!")
-    print(f"-> Режим: {mode}")
-    print(f"-> URL API: {url}")
-    print(f"-> ID Модели: {request.ai_model_id}\n")
-    print(f"-> ВЫБРАННЫЙ ЯЗЫК В ЗАПРОСЕ: '{request.language}'")
+    file_path = request.file_path
+    _, ext = os.path.splitext(file_path.lower())
 
-    # Передаем настройки в логику анализа
-    report, ai_results = bandit_logic.start_analyze(
-        request.file_path, 
-        request.ai_mode, 
-        request.api_url, 
-        request.api_key,
-        request.ai_model_id,
-        request.language
+    print(f"\n[FASTAPI] Принят запрос на мультиплатформенный анализ!")
+    print(f"-> Файл: {file_path} (Расширение: {ext})")
+    print(f"-> Режим ИИ: {request.ai_mode}")
+    print(f"-> Язык ответов: {request.language}")
+
+    # Выбор нужной стратегии
+    analyzer_class = ANALYZER_STRATEGIES.get(ext)
+    if not analyzer_class:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Расширение файла '{ext}' не поддерживается сканером BIZICC."
+        )
+
+    # Инициализируем выбранный подмодуль
+    analyzer_instance = analyzer_class()
+
+    # Запускаем анализ (Инструмент -> Парсинг -> ИИ генерация)
+    report, ai_results = analyzer_instance.start_analyze(
+        file_path=request.file_path,
+        ai_mode=request.ai_mode,
+        api_url=request.api_url,
+        api_key=request.api_key,
+        ai_model_id=request.ai_model_id,
+        language=request.language
     )
+
+    if "status" in report and report["status"] == "error":
+        raise HTTPException(status_code=500, detail=report.get("message", "Internal SAST error"))
+
     return {
         "status": "success",
         "raw_report": report,
-        "prompts": ai_results
+        "prompts": ai_results  # Возвращает структуру с line, issue, explanation под VS Code
     }
 
 @app.post("/get_quants")

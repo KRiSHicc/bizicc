@@ -57,20 +57,34 @@ export function activate(context: vscode.ExtensionContext) {
     async () => {
       const editor = vscode.window.activeTextEditor;
 
-      // Проверяем, открыт ли файл и является ли он Python-файлом
-      if (!editor || editor.document.languageId !== "python") {
-        vscode.window.showErrorMessage("Откройте Python файл для анализа!");
+      if (!editor) {
+        vscode.window.showErrorMessage("Откройте файл для анализа!");
+        return;
+      }
+
+      // Проверяем, входит ли язык открытого файла в список поддерживаемых
+      const supportedLanguages = [
+        "python",
+        "cpp",
+        "go",
+        "javascript",
+        "typescript",
+      ];
+      const currentLanguage = editor.document.languageId;
+
+      if (!supportedLanguages.includes(currentLanguage)) {
+        vscode.window.showErrorMessage(
+          `Язык '${currentLanguage}' не поддерживается сканером BIZICC. Откройте Python, C++, Go или JS/TS файл!`,
+        );
         return;
       }
 
       const filePath = editor.document.fileName;
-
       const config = vscode.workspace.getConfiguration("bizicc");
 
       const aiMode = config.get<string>("aiMode", "local");
       const apiUrl = config.get<string>("apiUrl", "http://127.0.0.1:11434/v1");
       const apiKey = config.get<string>("apiKey", "");
-
       const language = config.get<string>("language", "Russian");
 
       // Динамически определяем, какой ID модели отправить на бэкенд
@@ -83,7 +97,7 @@ export function activate(context: vscode.ExtensionContext) {
       } else if (aiMode === "ollama") {
         activeModelId = config.get<string>("ollamaModel", "qwen2.5-coder:1.5b");
       } else {
-        activeModelId = config.get<string>("apiModel", "gpt-4o-mini");
+        activeModelId = config.get<string>("apiModel", "gemini-3.1-flash-lite");
       }
 
       // Показываем в статус-баре актуальную информацию
@@ -96,7 +110,7 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: "BIZICC: Ищем уязвимости...",
+          title: `BIZICC: Ищем уязвимости [${currentLanguage.toUpperCase()}]...`,
           cancellable: false,
         },
         async () => {
@@ -110,7 +124,7 @@ export function activate(context: vscode.ExtensionContext) {
               language: language,
             });
 
-            const issues = response.data.prompts; // Тот самый список с Fix и Reason
+            const issues = response.data.prompts; // Список с Fix и Reason от бэкенда
 
             if (!issues || issues.length === 0) {
               vscode.window.showInformationMessage(
@@ -119,19 +133,18 @@ export function activate(context: vscode.ExtensionContext) {
               return;
             }
 
-            // Создаем панель вывода (Output Channel), чтобы не спамить в уведомления
-            const outputChannel =
+            // Создаем панель вывода
+            const outputChannelSec =
               vscode.window.createOutputChannel("BIZICC Security");
-            outputChannel.clear();
-            outputChannel.appendLine(
+            outputChannelSec.clear();
+            outputChannelSec.appendLine(
               `--- Найдено проблем: ${issues.length} --- \n`,
             );
 
-            // Подчеркивания
+            // Формируем подчеркивания
             const diagnostics: vscode.Diagnostic[] = [];
 
             issues.forEach((item: any) => {
-              // Создаем диапазон: от начала строки до конца (примерно 100 символов)
               const range = new vscode.Range(
                 new vscode.Position(item.line - 1, 0),
                 new vscode.Position(item.line - 1, 100),
@@ -140,20 +153,20 @@ export function activate(context: vscode.ExtensionContext) {
               const diagnostic = new vscode.Diagnostic(
                 range,
                 `${item.issue}\n\n${item.explanation}`,
-                vscode.DiagnosticSeverity.Warning, // Желтое подчеркивание
+                vscode.DiagnosticSeverity.Warning,
               );
 
               diagnostic.source = "BIZICC";
               diagnostics.push(diagnostic);
             });
 
-            // Применяем все подчеркивания к текущему файлу
+            // Применяем маркеры к текущему файлу
             diagnosticCollection.set(editor.document.uri, diagnostics);
 
-            // Лампочки
+            // АКТИВАЦИЯ ЛАМПОЧЕК: Регистрируем провайдер быстрых фиксов специально под текущий язык файла
             context.subscriptions.push(
               vscode.languages.registerCodeActionsProvider(
-                "python",
+                currentLanguage,
                 new BiziccCodeActionProvider(),
                 {
                   providedCodeActionKinds:
@@ -163,17 +176,20 @@ export function activate(context: vscode.ExtensionContext) {
             );
 
             context.subscriptions.push(
-              vscode.workspace.onDidChangeTextDocument((event) => {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor && event.document === activeEditor.document) {
-                  // Очищаем старые маркеры или запускаем быстрый ре-анализ Bandit
-                  // Если код изменился, старые Diagnostic уязвимостей для этой строки можно удалить
-                  diagnosticCollection.delete(event.document.uri);
-                }
-              }),
+              vscode.workspace.onDidChangeTextDocument(
+                (event: vscode.TextDocumentChangeEvent) => {
+                  const activeEditor = vscode.window.activeTextEditor;
+                  if (
+                    activeEditor &&
+                    event.document === activeEditor.document
+                  ) {
+                    diagnosticCollection.delete(event.document.uri);
+                  }
+                },
+              ),
             );
 
-            outputChannel.show();
+            outputChannelSec.show();
             vscode.window.showWarningMessage(
               `BIZICC: Найдено ${issues.length} проблем. Детали в выводе.`,
             );

@@ -226,3 +226,9 @@ out/
 
 # models
 *.gguf
+
+# JS
+node_modules/
+package-lock.json
+package.json
+eslint.config.mjs
