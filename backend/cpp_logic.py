@@ -18,7 +18,6 @@ class CppAnalyzer(BaseAnalyzer):
             
             issues_list = []
             # Паттерн парсинга вывода flawfinder: путь:строка:  [категория] (тип) описание
-            # Пример: /path/file.cpp:42:  [2] (buffer) char:Strcpy
             pattern = re.compile(r'.*?:(\d+):\s+\[\d+\]\s+\((.*?)\)\s+(.*)')
             
             for line in result.stdout.splitlines():
@@ -35,6 +34,13 @@ class CppAnalyzer(BaseAnalyzer):
                     ))
                     
             return SASTReportModel(status="success", issues=issues_list)
+
+        except FileNotFoundError:
+            # Ловим ситуацию, когда утилиты нет в PATH
+            return SASTReportModel(
+                status="error", 
+                error_message="Сканер 'flawfinder' не найден в системе. Установите его: 'pip install flawfinder' или 'sudo apt install flawfinder'"
+            )
         except Exception as e:
             return SASTReportModel(status="error", error_message=f"Ошибка Flawfinder: {str(e)}")
 

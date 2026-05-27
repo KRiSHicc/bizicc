@@ -57,26 +57,33 @@ async def analyze(request: AnalysisRequest):
             detail=f"Расширение файла '{ext}' не поддерживается сканером BIZICC."
         )
 
-    analyzer_instance = analyzer_class()
+    try:
+        analyzer_instance = analyzer_class()
 
-    # Запускаем конвейер: консольный линтер -> парсинг -> ИИ генерация
-    report, ai_results = analyzer_instance.start_analyze(
-        file_path=request.file_path,
-        ai_mode=request.ai_mode,
-        api_url=request.api_url,
-        api_key=request.api_key,
-        ai_model_id=request.ai_model_id,
-        language=request.language
-    )
+        # Наш конвейер: linter -> parsing -> AI 
+        report, ai_results = analyzer_instance.start_analyze(
+            file_path=request.file_path,
+            ai_mode=request.ai_mode,
+            api_url=request.api_url,
+            api_key=request.api_key,
+            ai_model_id=request.ai_model_id,
+            language=request.language
+        )
 
-    if report.get("status") == "error":
-        raise HTTPException(status_code=500, detail=report.get("error_message", "Внутренняя ошибка SAST"))
+        if isinstance(report, dict) and report.get("status") == "error":
+            error_msg = report.get("message") or "Внутренняя ошибка при работе линтера"
+            raise HTTPException(status_code=500, detail=error_msg)
 
-    return {
-        "status": "success",
-        "raw_report": report,
-        "prompts": ai_results 
-    }
+        return {
+            "status": "success",
+            "raw_report": report,
+            "prompts": ai_results 
+        }
+
+    except HTTPException as http_err:
+        raise http_err
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Критический сбой конвейера анализа: {str(e)}")
 
 @app.post("/get_quants")
 async def get_quants(request: QuantsRequest):

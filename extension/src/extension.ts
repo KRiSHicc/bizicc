@@ -209,8 +209,13 @@ export function activate(context: vscode.ExtensionContext) {
             outputChannelSec.show();
             vscode.window.showWarningMessage(`BIZICC: Найдено ${issues.length} проблем. Детали в панели вывода.`);
             
-          } catch (error) {
-            vscode.window.showErrorMessage("Ошибка связи с бэкендом. Проверьте статус FastAPI.");
+          } catch (error: any) {
+            if (error.response && error.response.data && error.response.data.detail) {
+                // Выведет: "Сканер 'flawfinder' не найден в системе..."
+                vscode.window.showErrorMessage(`BIZICC: ${error.response.data.detail}`);
+            } else {
+                vscode.window.showErrorMessage("Ошибка связи с бэкендом. Проверьте статус FastAPI.");
+            }
           }
         }
       );
