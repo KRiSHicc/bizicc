@@ -5,7 +5,7 @@ import { spawn, ChildProcess } from "child_process";
 import * as path from "path";
 import * as net from "net";
 
-let serverProcess: ChildProcess | null = null;5
+let serverProcess: ChildProcess | null = null;
 let outputChannel: vscode.OutputChannel;
 
 const diagnosticCollection = vscode.languages.createDiagnosticCollection("bizicc");
@@ -60,7 +60,7 @@ async function ensureServerRunning(context: vscode.ExtensionContext): Promise<bo
       serverProcess = null;
     });
 
-    // Даем серверу 1.5-2 секунды на инициализацию, прежде чем пускать к нему запросы
+    // Даем серверу 2 секунды на инициализацию, прежде чем пускать к нему запросы
     await new Promise((resolve) => setTimeout(resolve, 2000));
     
     // Финальная проверка, поднялся ли он
@@ -79,38 +79,32 @@ async function ensureServerRunning(context: vscode.ExtensionContext): Promise<bo
 export function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel("BIZICC Backend");
   
-  // Правильное формирование путей для кроссплатформенности
-  const backendPath = path.join(context.extensionPath, "..", "backend");
-  const pythonPath = path.join(context.extensionPath, "..", "venv", "bin", "python");
+  // Лениво пробуем запустить сервер при старте
+  ensureServerRunning(context);
 
-  outputChannel.appendLine("Запуск фонового сервера FastAPI...");
+  // ГЛОБАЛЬНАЯ РЕГИСТРАЦИЯ ПРОВАЙДЕРА QUICK FIX (Один раз при старте)
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      { pattern: "**/*" },
+      new BiziccCodeActionProvider(),
+      { providedCodeActionKinds: BiziccCodeActionProvider.providedCodeActionKinds }
+    )
+  );
 
-  // Используем spawn вместо exec для корректного убивания процесса без фантомных shell
-  serverProcess = spawn(pythonPath, ["-m", "uvicorn", "main:app", "--port", "8000"], {
-    cwd: backendPath,
-  });
-
-  serverProcess.stdout?.on("data", (data: any) => {
-    outputChannel.append(data.toString());
-  });
-
-  serverProcess.stderr?.on("data", (data: any) => {
-    outputChannel.append(data.toString());
-  });
-
-  serverProcess.on("close", (code: number | null) => {
-    outputChannel.appendLine(`Сервер остановлен с кодом: ${code}`);
-  });
-
-  // Гарантированно убиваем сервер при деактивации расширения
-  context.subscriptions.push({
-    dispose: () => {
-      if (serverProcess) {
-        outputChannel.appendLine("Завершение процесса бэкенда...");
-        serverProcess.kill("SIGTERM");
+  // Команда для точечного удаления исправленной диагностики из коллекции
+  let removeDiagDisposable = vscode.commands.registerCommand(
+    "bizicc.removeDiagnostic",
+    (uri: vscode.Uri, diagnosticToRemove: vscode.Diagnostic) => {
+      const currentDiagnostics = diagnosticCollection.get(uri);
+      if (currentDiagnostics) {
+        const updated = currentDiagnostics.filter(
+          (d) => d.message !== diagnosticToRemove.message
+        );
+        diagnosticCollection.set(uri, updated);
       }
-    },
-  });
+    }
+  );
+  context.subscriptions.push(removeDiagDisposable);
 
   // Регистрация основной команды анализа
   let disposable = vscode.commands.registerCommand(
@@ -192,9 +186,13 @@ export function activate(context: vscode.ExtensionContext) {
             const diagnostics: vscode.Diagnostic[] = [];
             
             issues.forEach((item: any) => {
+              const lineIndex = item.line - 1;
+              // Защита от вылета за границы и динамическое определение длины строки
+              const lineText = editor.document.lineAt(lineIndex).text;
+
               const range = new vscode.Range(
-                new vscode.Position(item.line - 1, 0),
-                new vscode.Position(item.line - 1, 100)
+                new vscode.Position(lineIndex, 0),
+                new vscode.Position(lineIndex, lineText.length)
               );
 
               const diagnostic = new vscode.Diagnostic(
@@ -208,23 +206,6 @@ export function activate(context: vscode.ExtensionContext) {
             });
 
             diagnosticCollection.set(editor.document.uri, diagnostics);
-
-            context.subscriptions.push(
-              vscode.languages.registerCodeActionsProvider(
-                currentLanguage,
-                new BiziccCodeActionProvider(),
-                { providedCodeActionKinds: BiziccCodeActionProvider.providedCodeActionKinds }
-              )
-            );
-
-            context.subscriptions.push(
-              vscode.workspace.onDidChangeTextDocument((event) => {
-                if (editor && event.document === editor.document) {
-                  diagnosticCollection.delete(event.document.uri);
-                }
-              })
-            );
-
             outputChannelSec.show();
             vscode.window.showWarningMessage(`BIZICC: Найдено ${issues.length} проблем. Детали в панели вывода.`);
             
@@ -333,27 +314,65 @@ class BiziccCodeActionProvider implements vscode.CodeActionProvider {
     range: vscode.Range | vscode.Selection,
     context: vscode.CodeActionContext
   ): vscode.CodeAction[] {
-    return context.diagnostics
+    const actions: vscode.CodeAction[] = [];
+
+    context.diagnostics
       .filter((diagnostic) => diagnostic.source === "BIZICC")
-      .map((diagnostic) => this.createFix(document, diagnostic));
-  }
+      .forEach((diagnostic) => {
+        const explanation = diagnostic.message;
+        
+        // Надежный парсинг блока Fix между ключевыми словами
+        const fixMatch = explanation.match(/Fix:\s*([\s\S]*?)\s*Reason:/);
+        if (!fixMatch) return;
 
-  private createFix(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): vscode.CodeAction {
-    const fix = new vscode.CodeAction("BIZICC: Применить безопасный код", vscode.CodeActionKind.QuickFix);
-    
-    const explanation = diagnostic.message;
-    // Парсим ответ ИИ: извлекаем все между "Fix:" и "Reason:"
-    const fixMatch = explanation.match(/Fix:([\s\S]*?)Reason:/);
-    const newCode = fixMatch ? fixMatch[1].trim() : null;
+        let predictedCode = fixMatch[1].trim();
 
-    if (newCode && !newCode.includes("Ручное исправление требуется") && !newCode.includes("Manual fix required")) {
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(document.uri, diagnostic.range, newCode);
-      fix.edit = edit;
-      fix.isPreferred = true;
-    }
+        // Очищаем от маркдаун-кавычек `код`, если они прилетели от ИИ
+        predictedCode = predictedCode.replace(/^`|`$/g, "").trim();
 
-    fix.diagnostics = [diagnostic];
-    return fix;
+        const hasTooMuchRussian = /[а-яА-Я]{4,}/.test(predictedCode); 
+        const isManualRequired = 
+          predictedCode.toLowerCase().includes("ручное") || 
+          predictedCode.toLowerCase().includes("manual") ||
+          predictedCode.includes("#");
+
+        // НОВАЯ ПРОВЕРКА: Если в "коде" больше 4-х пробелов, скорее всего это обычное предложение (текст), а не строка кода
+        const wordCount = predictedCode.split(/\s+/).length;
+        const isProbablyTextExplanation = wordCount > 5 && !predictedCode.includes("=") && !predictedCode.includes("(");
+
+        if (hasTooMuchRussian || isManualRequired || isProbablyTextExplanation) {
+          // Блокируем авто-замену и предлагаем исправить руками
+          const infoAction = new vscode.CodeAction(
+            "BIZICC: Требуется ручное исправление (см. Reason)", 
+            vscode.CodeActionKind.QuickFix
+          );
+          infoAction.diagnostics = [diagnostic];
+          actions.push(infoAction);
+        } else {
+          // Если это чистый код замены, то предлагаем авто-фикс
+          const fixAction = new vscode.CodeAction(
+            "BIZICC: Применить безопасный код", 
+            vscode.CodeActionKind.QuickFix
+          );
+          
+          const edit = new vscode.WorkspaceEdit();
+          edit.replace(document.uri, diagnostic.range, predictedCode);
+          
+          fixAction.edit = edit;
+          fixAction.diagnostics = [diagnostic];
+          fixAction.isPreferred = true;
+
+          // Триггерим удаление конкретно ЭТОЙ подсвеченной строки после применения
+          fixAction.command = {
+            command: "bizicc.removeDiagnostic",
+            title: "Clear Diagnostic",
+            arguments: [document.uri, diagnostic]
+          };
+
+          actions.push(fixAction);
+        }
+      });
+
+    return actions;
   }
 }
