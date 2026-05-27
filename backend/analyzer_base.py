@@ -1,4 +1,5 @@
 import abc
+from concurrent.futures import ThreadPoolExecutor # Для паралельных запросов
 from pathlib import Path
 from typing import List, Tuple, Dict
 from schemas import SASTReportModel, AIResponseModel
@@ -30,6 +31,7 @@ class BaseAnalyzer(abc.ABC):
     ) -> Tuple[Dict, List[Dict]]:
         """
         Общий шаблон выполнения анализа (Template Method)
+        Для API параллельно
         """
         target = Path(file_path).resolve()
         if not target.exists():
@@ -49,15 +51,13 @@ class BaseAnalyzer(abc.ABC):
 
         ai_responses = []
 
-        # Обогащаем каждую находку контекстом ИИ
-        for issue in report_model.issues:
-            # Защита от выхода за границы файла
+        # Функция-воркер для обработки одной конкретной находки
+        def process_single_issue(issue):
             if 1 <= issue.line <= len(lines):
                 target_line_text = lines[issue.line - 1]
             else:
                 target_line_text = "// Строка не определена"
 
-            # Формируем кастомный языковой промпт
             prompt = self.get_prompt_template(
                 target_line_text=target_line_text,
                 issue_text=issue.issue_text,
@@ -65,14 +65,33 @@ class BaseAnalyzer(abc.ABC):
                 language=language
             )
 
-            # Запрос в ai_manager
+            # Выполняем сетевой или локальный запрос к ИИ
             answer = ask_ai(prompt, ai_mode, api_url, api_key, ai_model_id, language)
 
-            ai_responses.append({
+            return {
                 "line": issue.line,
                 "issue": f"[{issue.vulnerability_type}] {issue.issue_text}",
                 "explanation": answer
-            })
+            }
 
-        # Возвращаем сырой словарь отчета (для отладки) и результаты ИИ
-        return report_model.model_dump(), ai_responses
+        # Сетевое API обрабатываем параллельно, локальные — полседовательно
+        is_cloud_api = ai_mode not in ["local", "ollama"]
+
+        if is_cloud_api and report_model.issues:
+            # Ограничиваем пул максимум 10 одновременными потоками, чтобы не ловить лимиты (Rate Limits)
+            max_workers = min(len(report_model.issues), 10)
+            
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                # Запускаем все задачи в потоках параллельно
+                results = executor.map(process_single_issue, report_model.issues)
+                ai_responses = list(results)
+        else:
+            # Для local и ollama оставляем безопасный последовательный перебор
+            for issue in report_model.issues:
+                result = process_single_issue(issue)
+                ai_responses.append(result)
+
+        # Сортируем результаты по номеру строки, так как при параллельной обработке порядок может нарушиться
+        ai_responses.sort(key=lambda x: x["line"])
+
+        return {"status": "success", "message": "Анализ успешно завершен"}, ai_responses
