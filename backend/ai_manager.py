@@ -43,15 +43,20 @@ def ask_ai(prompt, mode, url, key, model_name, language="Russian"):
                     {"role": "system", "content": system_instruction},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.1 # Низкая температура для стабильности вывода
+                temperature=0.1
             )
             
-            ai_content = completion.choices[0].message.content.strip()
+            # Читаем ошибку, если LM Studio вернула её внутри объекта
+            lm_error = getattr(completion, 'error', None)
+            if lm_error:
+                return f"Fix: # Ошибка LM Studio\nReason: Сервер вернул ошибку роутинга: {lm_error}. ПроверьapiUrl в настройках!"
+
+            if hasattr(completion, 'choices') and completion.choices:
+                ai_content = completion.choices[0].message.content
+                if ai_content:
+                    return re.sub(r'```[a-zA-Z]*\n?', '', ai_content).replace('```', '').strip()
             
-            # Очищаем ответ от случайных Markdown блоков, которые ломают парсер на клиенте
-            ai_content = re.sub(r'```[a-zA-Z]*\n?', '', ai_content).replace('```', '').strip()
-            
-            return ai_content
+            return "Fix: # Ошибка ИИ\nReason: Локальный сервер вернул пустой ответ."
 
         except Exception as e:
             return f"Fix: # Ошибка соединения с API\nReason: {str(e)}"
