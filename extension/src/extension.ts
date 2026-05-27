@@ -3,11 +3,78 @@ import * as vscode from "vscode";
 import axios from "axios";
 import { spawn, ChildProcess } from "child_process";
 import * as path from "path";
+import * as net from "net";
 
-let serverProcess: ChildProcess | null = null;
+let serverProcess: ChildProcess | null = null;5
 let outputChannel: vscode.OutputChannel;
 
 const diagnosticCollection = vscode.languages.createDiagnosticCollection("bizicc");
+
+// Функция проверки, занят ли порт бэкенда
+function checkPortOccupied(port: number, host: string = "127.0.0.1"): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    
+    server.once("error", (err: any) => {
+      if (err.code === "EADDRINUSE") {
+        resolve(true); // Порт занят -> сервер работает
+      } else {
+        resolve(false);
+      }
+    });
+
+    server.once("listening", () => {
+      server.close();
+      resolve(false); // Порт свободен -> сервер выключен
+    });
+
+    server.listen(port, host);
+  });
+}
+
+// Функция гарантированного запуска сервера
+async function ensureServerRunning(context: vscode.ExtensionContext): Promise<boolean> {
+  const port = 8000;
+  const isRunning = await checkPortOccupied(port);
+
+  if (isRunning) {
+    outputChannel.appendLine(`[BIZICC] Бэкенд уже запущен на порту ${port}.`);
+    return true;
+  }
+
+  outputChannel.appendLine("[BIZICC] Бэкенд не отвечает. Пытаюсь запустить процесс...");
+  
+  const backendPath = path.join(context.extensionPath, "..", "backend");
+  const pythonPath = path.join(context.extensionPath, "..", "venv", "bin", "python");
+
+  try {
+    serverProcess = spawn(pythonPath, ["-m", "uvicorn", "main:app", "--port", port.toString()], {
+      cwd: backendPath,
+    });
+
+    serverProcess.stdout?.on("data", (data: any) => outputChannel.append(data.toString()));
+    serverProcess.stderr?.on("data", (data: any) => outputChannel.append(data.toString()));
+    
+    serverProcess.on("close", (code: number | null) => {
+      outputChannel.appendLine(`Сервер остановлен с кодом: ${code}`);
+      serverProcess = null;
+    });
+
+    // Даем серверу 1.5-2 секунды на инициализацию, прежде чем пускать к нему запросы
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    
+    // Финальная проверка, поднялся ли он
+    const verifyRunning = await checkPortOccupied(port);
+    if (verifyRunning) {
+      outputChannel.appendLine("[BIZICC] Бэкенд успешно запущен и готов к работе.");
+      return true;
+    }
+  } catch (err: any) {
+    outputChannel.appendLine(`[BIZICC] Ошибка при запуске процесса: ${err.message}`);
+  }
+
+  return false;
+}
 
 export function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel("BIZICC Backend");
@@ -66,6 +133,15 @@ export function activate(context: vscode.ExtensionContext) {
         return;
       }
 
+      // Проверяем и поднимаем сервер перед анализом
+      const serverReady = await ensureServerRunning(context);
+      if (!serverReady) {
+        vscode.window.showErrorMessage(
+          "Не удалось запустить фоновый сервер BIZICC. Проверьте логи в Output панели 'BIZICC Backend'."
+        );
+        return;
+      }
+
       const filePath = editor.document.fileName;
       const config = vscode.workspace.getConfiguration("bizicc");
 
@@ -116,7 +192,6 @@ export function activate(context: vscode.ExtensionContext) {
             const diagnostics: vscode.Diagnostic[] = [];
             
             issues.forEach((item: any) => {
-              // Создаем зону подсветки на всю проблемную строку
               const range = new vscode.Range(
                 new vscode.Position(item.line - 1, 0),
                 new vscode.Position(item.line - 1, 100)
@@ -134,7 +209,6 @@ export function activate(context: vscode.ExtensionContext) {
 
             diagnosticCollection.set(editor.document.uri, diagnostics);
 
-            // Активация "лампочек" для автоисправления
             context.subscriptions.push(
               vscode.languages.registerCodeActionsProvider(
                 currentLanguage,
@@ -143,7 +217,6 @@ export function activate(context: vscode.ExtensionContext) {
               )
             );
 
-            // Очищаем диагностику при изменении файла
             context.subscriptions.push(
               vscode.workspace.onDidChangeTextDocument((event) => {
                 if (editor && event.document === editor.document) {
